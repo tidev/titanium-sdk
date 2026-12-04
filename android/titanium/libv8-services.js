@@ -127,6 +127,12 @@ async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
 		await fs.remove(blobPath);
 	}
 
+	// Trigger a build failure on CI if any architecture has no blob, so a release never ships without its snapshot.
+	const missingArchs = archs.filter(arch => !blobs[arch]);
+	if (missingArchs.length > 0 && process.env.CI) {
+		throw new Error(`Failed to generate V8 snapshot blob for ${missingArchs.join(', ')}`);
+	}
+
 	// Generate 'V8Snapshots.h' from template
 	const template = await util.promisify(ejs.renderFile)('V8Snapshots.h.ejs', { blobs }, {});
 	await fs.writeFile(v8SnapshotHeaderFilePath, template);
@@ -216,8 +222,8 @@ async function createSnapshot() {
 		// Note: The C++ build will fail if file is missing. This is because it is #included in our code.
 		if (!wasSuccessful) {
 
-			// Trigger a build failure if snapshots are required. The "titanium_mobile/build" SDK build scripts set this.
-			if (process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS === '1') {
+			// Trigger a build failure on CI, so a release never ships without snapshots.
+			if (process.env.CI) {
 				process.exit(1);
 			}
 
