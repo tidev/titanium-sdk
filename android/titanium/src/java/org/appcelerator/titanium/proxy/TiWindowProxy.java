@@ -126,6 +126,9 @@ public abstract class TiWindowProxy extends TiViewProxy
 			});
 		}
 		opening = true;
+		// An open from JavaScript is never a re-creation by the OS. Clear the state, in case the OS
+		// discarded the destroyed activity without creating it again, so that "open" is fired.
+		isActivityRecreating = false;
 		waitingForOpen = new WeakReference<>(this);
 
 		openPromise = KrollPromise.create((promise) -> {
@@ -185,6 +188,17 @@ public abstract class TiWindowProxy extends TiViewProxy
 	@Kroll.method
 	public KrollPromise<Void> close(@Kroll.argument(optional = true) Object arg)
 	{
+		// The OS destroyed the activity and did not create it again yet. The window is still open
+		// for JavaScript, but there is no activity to finish that would fire the "close" event.
+		// Close the window here. The activity finishes itself if the OS creates it again later.
+		if (isActivityRecreating && !opened && !opening) {
+			return KrollPromise.create((promise) -> {
+				handleClose(new KrollDict());
+				closeFromActivity(true);
+				promise.resolve(null);
+			});
+		}
+
 		if (!(opened || opening)) {
 			return KrollPromise.create((promise) -> {
 				promise.reject(new Throwable("Window is not open or opening, so cannot be closed."));
@@ -283,7 +297,8 @@ public abstract class TiWindowProxy extends TiViewProxy
 
 	public void closeFromActivity(boolean activityIsFinishing)
 	{
-		if (!opened) {
+		// Continue for a window that JavaScript closes while the OS re-creates its activity.
+		if (!opened && !(activityIsFinishing && isActivityRecreating)) {
 			return;
 		}
 
