@@ -193,8 +193,7 @@ public abstract class TiWindowProxy extends TiViewProxy
 		// Close the window here. The activity finishes itself if the OS creates it again later.
 		if (isActivityRecreating && !opened && !opening) {
 			return KrollPromise.create((promise) -> {
-				handleClose(new KrollDict());
-				closeFromActivity(true);
+				closeIfActivityDiscarded();
 				promise.resolve(null);
 			});
 		}
@@ -293,6 +292,19 @@ public abstract class TiWindowProxy extends TiViewProxy
 			return false;
 		}
 		return !TiConvert.toBoolean(getProperty(TiC.PROPERTY_EXIT_ON_CLOSE), true);
+	}
+
+	/**
+	 * Closes this window if the Android OS destroyed its activity and did not create it again.
+	 * Fires the "close" event that the destroyed activity can no longer fire.
+	 * Does nothing for a window that has an activity or that is not open.
+	 */
+	public void closeIfActivityDiscarded()
+	{
+		if (isActivityRecreating && !opened && !opening) {
+			handleClose(new KrollDict());
+			closeFromActivity(true);
+		}
 	}
 
 	public void closeFromActivity(boolean activityIsFinishing)
