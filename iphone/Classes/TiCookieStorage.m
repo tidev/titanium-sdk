@@ -36,8 +36,15 @@ static NSMutableDictionary<NSString *, NSString *> *TiCookieStorageMirroredValue
  */
 static NSMutableDictionary<NSString *, NSString *> *TiCookieStorageSeededValues = nil;
 
+/**
+ * Keys under which the bookkeeping survives an app restart. Both cookie stores
+ * persist, so the bookkeeping has to persist as well: after a restart it is the
+ * only way to tell a cookie that HTTPClient changed from one the page changed.
+ */
+static NSString *const TiCookieStorageMirroredDefaultsKey = @"ti.cookieStorage.mirroredValues";
+static NSString *const TiCookieStorageSeededDefaultsKey = @"ti.cookieStorage.seededValues";
+
 @interface TiCookieStorage ()
-+ (NSMutableDictionary<NSString *, NSString *> *)stateDictionary:(NSMutableDictionary<NSString *, NSString *> **)dictionary;
 + (NSString *)mirroredValueForKey:(NSString *)key;
 + (void)setMirroredValue:(NSString *)value forKey:(NSString *)key;
 + (void)removeMirroredValueForKey:(NSString *)key;
@@ -73,65 +80,81 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
 
 #pragma mark - State
 
-+ (NSMutableDictionary<NSString *, NSString *> *)stateDictionary:(NSMutableDictionary<NSString *, NSString *> **)dictionary
++ (NSMutableDictionary<NSString *, NSString *> *)valuesForKey:(NSString *)defaultsKey
+{
+  NSDictionary<NSString *, NSString *> *stored = [[NSUserDefaults standardUserDefaults] dictionaryForKey:defaultsKey];
+  return stored != nil ? [[[NSMutableDictionary alloc] initWithDictionary:stored] autorelease] : [NSMutableDictionary dictionary];
+}
+
++ (NSMutableDictionary<NSString *, NSString *> *)mirroredValues
 {
   @synchronized(self) {
-    if (*dictionary == nil) {
-      *dictionary = [[NSMutableDictionary alloc] init];
+    if (TiCookieStorageMirroredValues == nil) {
+      TiCookieStorageMirroredValues = [[self valuesForKey:TiCookieStorageMirroredDefaultsKey] retain];
     }
-    return *dictionary;
+    return TiCookieStorageMirroredValues;
   }
 }
 
-+ (NSString *)valueForKey:(NSString *)key inDictionary:(NSMutableDictionary<NSString *, NSString *> **)dictionary
++ (NSMutableDictionary<NSString *, NSString *> *)seededValues
 {
   @synchronized(self) {
-    return [[[[self stateDictionary:dictionary] objectForKey:key] retain] autorelease];
+    if (TiCookieStorageSeededValues == nil) {
+      TiCookieStorageSeededValues = [[self valuesForKey:TiCookieStorageSeededDefaultsKey] retain];
+    }
+    return TiCookieStorageSeededValues;
   }
 }
 
-+ (void)setValue:(NSString *)value forKey:(NSString *)key inDictionary:(NSMutableDictionary<NSString *, NSString *> **)dictionary
++ (void)persistValues:(NSMutableDictionary<NSString *, NSString *> *)values forKey:(NSString *)defaultsKey
 {
-  @synchronized(self) {
-    [[self stateDictionary:dictionary] setObject:value forKey:key];
-  }
-}
-
-+ (void)removeValueForKey:(NSString *)key inDictionary:(NSMutableDictionary<NSString *, NSString *> **)dictionary
-{
-  @synchronized(self) {
-    [[self stateDictionary:dictionary] removeObjectForKey:key];
-  }
+  [[NSUserDefaults standardUserDefaults] setObject:values forKey:defaultsKey];
 }
 
 + (NSString *)mirroredValueForKey:(NSString *)key
 {
-  return [self valueForKey:key inDictionary:&TiCookieStorageMirroredValues];
+  @synchronized(self) {
+    return [[[[self mirroredValues] objectForKey:key] retain] autorelease];
+  }
 }
 
 + (void)setMirroredValue:(NSString *)value forKey:(NSString *)key
 {
-  [self setValue:value forKey:key inDictionary:&TiCookieStorageMirroredValues];
+  @synchronized(self) {
+    [[self mirroredValues] setObject:value forKey:key];
+    [self persistValues:[self mirroredValues] forKey:TiCookieStorageMirroredDefaultsKey];
+  }
 }
 
 + (void)removeMirroredValueForKey:(NSString *)key
 {
-  [self removeValueForKey:key inDictionary:&TiCookieStorageMirroredValues];
-}
-
-+ (void)removeSeededValueForKey:(NSString *)key
-{
-  [self removeValueForKey:key inDictionary:&TiCookieStorageSeededValues];
+  @synchronized(self) {
+    [[self mirroredValues] removeObjectForKey:key];
+    [self persistValues:[self mirroredValues] forKey:TiCookieStorageMirroredDefaultsKey];
+  }
 }
 
 + (NSString *)seededValueForKey:(NSString *)key
 {
-  return [self valueForKey:key inDictionary:&TiCookieStorageSeededValues];
+  @synchronized(self) {
+    return [[[[self seededValues] objectForKey:key] retain] autorelease];
+  }
 }
 
 + (void)setSeededValue:(NSString *)value forKey:(NSString *)key
 {
-  [self setValue:value forKey:key inDictionary:&TiCookieStorageSeededValues];
+  @synchronized(self) {
+    [[self seededValues] setObject:value forKey:key];
+    [self persistValues:[self seededValues] forKey:TiCookieStorageSeededDefaultsKey];
+  }
+}
+
++ (void)removeSeededValueForKey:(NSString *)key
+{
+  @synchronized(self) {
+    [[self seededValues] removeObjectForKey:key];
+    [self persistValues:[self seededValues] forKey:TiCookieStorageSeededDefaultsKey];
+  }
 }
 
 + (void)resetState
@@ -139,6 +162,8 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
   @synchronized(self) {
     [TiCookieStorageMirroredValues removeAllObjects];
     [TiCookieStorageSeededValues removeAllObjects];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:TiCookieStorageMirroredDefaultsKey];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:TiCookieStorageSeededDefaultsKey];
   }
 }
 
@@ -155,9 +180,11 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
   @synchronized(self) {
     if (TiCookieStorageMirroredValues != nil) {
       TiCookieStoragePruneValues(TiCookieStorageMirroredValues, keys);
+      [self persistValues:TiCookieStorageMirroredValues forKey:TiCookieStorageMirroredDefaultsKey];
     }
     if (TiCookieStorageSeededValues != nil) {
       TiCookieStoragePruneValues(TiCookieStorageSeededValues, keys);
+      [self persistValues:TiCookieStorageSeededValues forKey:TiCookieStorageSeededDefaultsKey];
     }
   }
 }
@@ -627,6 +654,7 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
     [[self webViewCookieStore] getAllCookies:^(NSArray<NSHTTPCookie *> *webViewCookies) {
       NSMutableDictionary<NSString *, NSHTTPCookie *> *webViewCookiesByKey = [NSMutableDictionary dictionaryWithCapacity:[webViewCookies count]];
       NSMutableArray<NSHTTPCookie *> *cookiesToSeed = [NSMutableArray array];
+      NSMutableArray<NSHTTPCookie *> *cookiesToReplace = [NSMutableArray array];
 
       for (NSHTTPCookie *webViewCookie in webViewCookies) {
         [webViewCookiesByKey setObject:webViewCookie forKey:[self keyForCookie:webViewCookie]];
@@ -636,14 +664,28 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
         NSString *key = [self keyForCookie:cookie];
         NSHTTPCookie *webViewCookie = [webViewCookiesByKey objectForKey:key];
 
-        // The web view already has the cookie. Adopt it instead of overwriting
-        // it, it is the value the page is using.
         if (webViewCookie != nil) {
-          if ([[webViewCookie value] isEqualToString:[cookie value]]) {
+          NSString *webViewValue = [webViewCookie value];
+
+          // Both stores agree, adopt the cookie.
+          if ([webViewValue isEqualToString:[cookie value]]) {
             [self setMirroredValue:[cookie value] forKey:key];
-          } else {
-            [self setSeededValue:[cookie value] forKey:key];
+            continue;
           }
+
+          // The stores differ. When the web view still has the value that was
+          // synchronized last, HTTPClient changed the cookie since and its
+          // value is seeded. Otherwise the page changed it, or nothing is known
+          // about the cookie after a restart: adopt the web view's value
+          // instead of overwriting it.
+          BOOL changedByHTTPClient = [[self mirroredValueForKey:key] isEqualToString:webViewValue] || [[self seededValueForKey:key] isEqualToString:webViewValue];
+          if (!changedByHTTPClient) {
+            [self setSeededValue:[cookie value] forKey:key];
+            continue;
+          }
+
+          [cookiesToReplace addObject:webViewCookie];
+          [cookiesToSeed addObject:cookie];
           continue;
         }
 
@@ -660,13 +702,16 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
         [cookiesToSeed addObject:cookie];
       }
 
-      [self addWebViewCookies:cookiesToSeed
-                     complete:^{
-                       for (NSHTTPCookie *cookie in cookiesToSeed) {
-                         [self setSeededValue:[cookie value] forKey:[self keyForCookie:cookie]];
-                       }
-                       complete();
-                     }];
+      [self removeWebViewCookies:cookiesToReplace
+                        complete:^{
+                          [self addWebViewCookies:cookiesToSeed
+                                         complete:^{
+                                           for (NSHTTPCookie *cookie in cookiesToSeed) {
+                                             [self setSeededValue:[cookie value] forKey:[self keyForCookie:cookie]];
+                                           }
+                                           complete();
+                                         }];
+                        }];
     }];
   }];
 #else
@@ -727,10 +772,9 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
         [self setMirroredValue:[cookie value] forKey:key];
         continue;
       }
-      if ([self mirroredValueForKey:key] != nil) {
-        // HTTPClient changed the cookie, it is not ours anymore.
-        [self removeMirroredValueForKey:key];
-      }
+      // HTTPClient changed the cookie, its value wins. The mirrored value is
+      // kept: it is the last value the web view is known to have, which lets
+      // the next seed pass tell that the change came from HTTPClient.
       continue;
     }
 
