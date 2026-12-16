@@ -1423,11 +1423,13 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 
 	private void updateActivity()
 	{
-		/**
-		 * Set root activity to null to avoid duplication which causes the window
-		 * to lose all it's content when the activity is recreated.
-		 */
-		getTiApp().setRootActivity(null);
+		// If this is the root activity, then clear the global reference so that the recreated root activity
+		// is not seen as a duplicate instance, which makes the window lose its content.
+		// Note: The OS can recreate a window activity without its root activity, such as after a light/dark switch.
+		//       The reference must stay set in that case, because only the root activity's onCreate() sets it.
+		if (getTiApp().getRootActivity() == this) {
+			getTiApp().setRootActivity(null);
+		}
 		// Clearing image cache for night mode change
 		TiImageCache.clear();
 		this.recreate();
