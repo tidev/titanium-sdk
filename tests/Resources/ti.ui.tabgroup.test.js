@@ -553,6 +553,48 @@ describe('Titanium.UI.TabGroup', function () {
 					}).catch(finish);
 				}).catch(finish);
 			});
+
+			// The night mode change recreates the activities. The TabGroup must open on the recreated
+			// owner activity before its 5 second wait for that activity times out.
+			it.android('opens when made while a night mode change recreates its owner activity', function (finish) {
+				this.timeout(15000);
+				let settled = false;
+				const complete = err => {
+					if (settled) {
+						return;
+					}
+					settled = true;
+					// Changing the style back recreates the activities again. Let that finish before the next test.
+					Ti.UI.overrideUserInterfaceStyle = Ti.UI.USER_INTERFACE_STYLE_UNSPECIFIED;
+					setTimeout(() => finish(err), 1000);
+				};
+				ownerWindow = Ti.UI.createWindow();
+				ownerWindow.open().then(() => {
+					const isDark = Ti.UI.userInterfaceStyle === Ti.UI.USER_INTERFACE_STYLE_DARK;
+					Ti.UI.overrideUserInterfaceStyle = isDark
+						? Ti.UI.USER_INTERFACE_STYLE_LIGHT
+						: Ti.UI.USER_INTERFACE_STYLE_DARK;
+
+					const tab = Ti.UI.createTab({ title: 'Tab', window: Ti.UI.createWindow() });
+					tabGroup = Ti.UI.createTabGroup();
+					tabGroup.addTab(tab);
+					// Longer than the 5 second wait of the TabGroup, so that its own error reaches the test.
+					const timeout = setTimeout(() => complete(new Error('Expected an open event within 8 seconds')), 8000);
+					tabGroup.addEventListener('open', () => {
+						clearTimeout(timeout);
+						complete();
+					});
+					// Open a turn later. This callback runs while the owner activity is still in onCreate(),
+					// and AppCompat recreates that activity only after onStart(). An open() call here
+					// would finish on the old activity before the recreation starts.
+					setTimeout(() => {
+						tabGroup.open().catch(err => {
+							clearTimeout(timeout);
+							complete(err);
+						});
+					}, 0);
+				}).catch(complete);
+			});
 		});
 	});
 
