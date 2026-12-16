@@ -800,7 +800,7 @@ LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self will
   if (!validView) {
     return (TiPoint *)[NSNull null];
   }
-  TiPoint *tiPoint = [[TiPoint alloc] autorelease];
+  TiPoint *tiPoint = [[[TiPoint alloc] initWithPoint:CGPointZero] autorelease];
   [tiPoint setX:NUMFLOAT(convertDipToDefaultUnit(pointOffsetDips.x + givenPoint.x))];
   [tiPoint setY:NUMFLOAT(convertDipToDefaultUnit(pointOffsetDips.y + givenPoint.y))];
   [tiPoint add:[arg2 contentOffset]];
