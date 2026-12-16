@@ -578,15 +578,21 @@ describe('Titanium.UI.TabGroup', function () {
 					const tab = Ti.UI.createTab({ title: 'Tab', window: Ti.UI.createWindow() });
 					tabGroup = Ti.UI.createTabGroup();
 					tabGroup.addTab(tab);
-					const timeout = setTimeout(() => complete(new Error('Expected an open event within 4 seconds')), 4000);
+					// Longer than the 5 second wait of the TabGroup, so that its own error reaches the test.
+					const timeout = setTimeout(() => complete(new Error('Expected an open event within 8 seconds')), 8000);
 					tabGroup.addEventListener('open', () => {
 						clearTimeout(timeout);
 						complete();
 					});
-					tabGroup.open().catch(err => {
-						clearTimeout(timeout);
-						complete(err);
-					});
+					// Open a turn later. This callback runs while the owner activity is still in onCreate(),
+					// and AppCompat recreates that activity only after onStart(). An open() call here
+					// would finish on the old activity before the recreation starts.
+					setTimeout(() => {
+						tabGroup.open().catch(err => {
+							clearTimeout(timeout);
+							complete(err);
+						});
+					}, 0);
 				}).catch(complete);
 			});
 		});
