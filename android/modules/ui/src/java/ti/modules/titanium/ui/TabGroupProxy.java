@@ -461,7 +461,14 @@ public class TabGroupProxy extends TiWindowProxy implements TiActivityWindow
 
 	private int getActivityWindowId(Activity activity)
 	{
-		Intent intent = activity != null ? activity.getIntent() : null;
+		// Note: TiActivity replaces its getIntent() with the root activity's intent, which has no window ID.
+		//       The launch intent keeps it.
+		Intent intent = null;
+		if (activity instanceof TiBaseActivity) {
+			intent = ((TiBaseActivity) activity).getLaunchIntent();
+		} else if (activity != null) {
+			intent = activity.getIntent();
+		}
 		return intent != null
 			? intent.getIntExtra(TiC.INTENT_PROPERTY_WINDOW_ID, TiActivityWindows.INVALID_WINDOW_ID)
 			: TiActivityWindows.INVALID_WINDOW_ID;
@@ -495,6 +502,7 @@ public class TabGroupProxy extends TiWindowProxy implements TiActivityWindow
 	@Override
 	protected void handleOpenFailure(Throwable error)
 	{
+		Log.w(TAG, "TabGroup open failed: " + error.getMessage());
 		clearPendingOpenCallbacks();
 		clearPendingOpenOwner();
 		TiActivityWindows.removeWindow(this);
