@@ -40,6 +40,12 @@ const INDEX_FILE_REGEXP = /\.(js|cjs|json)$/i;
 // for example images, from the app package only.
 const RELOAD_FILE_REGEXP = INDEX_FILE_REGEXP;
 
+// Characters that a runtime path must not contain. Android decodes "%" escapes when it opens a file,
+// so "%2e%2e" turns into "..". The other characters are separators or URI syntax on some platform.
+// Must match the check in client.js.
+// oxlint-disable-next-line no-control-regex
+const UNSAFE_PATH_CHARS_REGEXP = /[%\\:?#\x00-\x1f]/;
+
 // Alloy source files that the compiler turns into JS or JSON files.
 const ALLOY_SOURCE_REGEXP = /\.(js|cjs|json|xml|tss)$/i;
 
@@ -67,6 +73,26 @@ export function parsePort(value) {
 	// The CLI passes `true` when the option has no value.
 	const port = typeof value === 'boolean' ? NaN : Number(value);
 	return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null;
+}
+
+/**
+ * Tells if the app can write a runtime path into its override directory without leaving it.
+ * @param {string} runtimePath path relative to "Resources", for example "lib/util.js"
+ * @returns {boolean}
+ */
+export function isSafePath(runtimePath) {
+	if (typeof runtimePath !== 'string' || !runtimePath.length || UNSAFE_PATH_CHARS_REGEXP.test(runtimePath)) {
+		return false;
+	}
+	return runtimePath.split('/').every(segment => segment.length && segment !== '.' && segment !== '..');
+}
+
+/**
+ * @param {string} runtimePath path relative to "Resources"
+ * @returns {boolean} true when hot reload can send the file. A build must put the other files into the app.
+ */
+function isReloadable(runtimePath) {
+	return RELOAD_FILE_REGEXP.test(runtimePath) && isSafePath(runtimePath);
 }
 
 /**
@@ -296,7 +322,7 @@ export class HotReloadServer {
 	reloadable(resources) {
 		const result = new Map();
 		for (const [ key, entry ] of resources) {
-			if (RELOAD_FILE_REGEXP.test(key)) {
+			if (isReloadable(key)) {
 				result.set(key, entry);
 			}
 		}
@@ -304,7 +330,8 @@ export class HotReloadServer {
 	}
 
 	/**
-	 * Lists the files that only a build can put into the app: the resources that are not JS or JSON,
+	 * Lists the files that only a build can put into the app: the resources that are not JS or JSON
+	 * or that have a name that the app refuses (see isSafePath()),
 	 * the "tiapp.xml" file, and the files in the "i18n", "platform" and "modules" directories.
 	 * @param {Map<string, object>} resources the result of scan()
 	 * @returns {Map<string, string>} project path -> signature of the content
@@ -312,7 +339,7 @@ export class HotReloadServer {
 	scanRebuildFiles(resources) {
 		const result = new Map();
 		for (const [ key, entry ] of resources) {
-			if (!RELOAD_FILE_REGEXP.test(key)) {
+			if (!isReloadable(key)) {
 				result.set(`Resources/${key}`, entry.hash);
 			}
 		}

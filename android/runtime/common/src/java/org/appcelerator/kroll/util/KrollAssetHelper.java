@@ -32,6 +32,7 @@ public class KrollAssetHelper
 	private static final String TAG = "TiAssetHelper";
 	private static final String HOT_RELOAD_CONFIG_PATH = "Resources/_hot_reload_.json";
 	private static File hotReloadDir;
+	private static String hotReloadDirPrefix; // canonical path of hotReloadDir, with a final separator
 	private static AssetManager assetManager;
 	private static String packageName;
 	private static String cacheDir;
@@ -122,6 +123,7 @@ public class KrollAssetHelper
 	private static void initHotReload(Context context)
 	{
 		KrollAssetHelper.hotReloadDir = null;
+		KrollAssetHelper.hotReloadDirPrefix = null;
 		if (!KrollAssetHelper.apkAssetFilePathSet.contains(HOT_RELOAD_CONFIG_PATH)) {
 			return;
 		}
@@ -141,7 +143,14 @@ public class KrollAssetHelper
 			Log.e(TAG, "Failed to set up the hot reload directory.", ex);
 			return;
 		}
-		KrollAssetHelper.hotReloadDir = new File(rootDir, "files");
+		File filesDir = new File(rootDir, "files");
+		try {
+			KrollAssetHelper.hotReloadDirPrefix = filesDir.getCanonicalPath() + File.separator;
+		} catch (IOException ex) {
+			Log.e(TAG, "Failed to set up the hot reload directory.", ex);
+			return;
+		}
+		KrollAssetHelper.hotReloadDir = filesDir;
 		Log.i(TAG, "Hot reload is on: " + KrollAssetHelper.hotReloadDir.getAbsolutePath());
 	}
 
@@ -162,7 +171,18 @@ public class KrollAssetHelper
 			return null;
 		}
 		File file = new File(hotReloadDir, path);
-		return file.isFile() ? file : null;
+		if (!file.isFile()) {
+			return null;
+		}
+		// Use only a file inside the override directory, also when the path contains "..".
+		try {
+			if (!file.getCanonicalPath().startsWith(hotReloadDirPrefix)) {
+				return null;
+			}
+		} catch (IOException ex) {
+			return null;
+		}
+		return file;
 	}
 
 	public static AssetManager getAssetManager()

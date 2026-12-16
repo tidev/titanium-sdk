@@ -10,7 +10,7 @@ import fs from 'fs-extra';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { HotReloadServer, FrameParser, encodeFrame, parsePort, DEFAULT_PORT } from '../lib/hot-reload/server.js';
+import { HotReloadServer, FrameParser, encodeFrame, isSafePath, parsePort, DEFAULT_PORT } from '../lib/hot-reload/server.js';
 
 const PORT = 8399;
 const TOKEN = 'secret';
@@ -120,6 +120,43 @@ describe('hot reload server', function () {
 		expect(parsePort('0')).to.equal(null);
 		expect(parsePort('70000')).to.equal(null);
 		expect(parsePort(true)).to.equal(null);
+	});
+
+	it('accepts only paths that stay inside the override directory', function () {
+		expect(isSafePath('app.js')).to.equal(true);
+		expect(isSafePath('ui/my win.js')).to.equal(true);
+		expect(isSafePath('lib/.hidden/a.js')).to.equal(true);
+		expect(isSafePath('')).to.equal(false);
+		expect(isSafePath(null)).to.equal(false);
+		expect(isSafePath('/app.js')).to.equal(false);
+		expect(isSafePath('ui//win.js')).to.equal(false);
+		expect(isSafePath('../app.js')).to.equal(false);
+		expect(isSafePath('ui/./win.js')).to.equal(false);
+		// Android decodes "%2e%2e" to ".." when it opens the file.
+		expect(isSafePath('%2e%2e/%2e%2e/shared_prefs/x.js')).to.equal(false);
+		expect(isSafePath('..\\app.js')).to.equal(false);
+		expect(isSafePath('file:app.js')).to.equal(false);
+		expect(isSafePath('a?b.js')).to.equal(false);
+		expect(isSafePath('a#b.js')).to.equal(false);
+		expect(isSafePath('a\nb.js')).to.equal(false);
+	});
+
+	it('uses the same path check in the app client', async function () {
+		const source = file => fs.readFile(new URL(`../lib/hot-reload/${file}`, import.meta.url), 'utf8');
+		const check = text => text.match(/^const UNSAFE_PATH_CHARS_REGEXP = .*$/m)[0];
+		expect(check(await source('client.js'))).to.equal(check(await source('server.js')));
+	});
+
+	it('treats a JS file with an unsafe name as a file that needs a build', async function () {
+		const warnings = [];
+		server.logger = { ...noopLogger, warn: message => warnings.push(message) };
+		const client = await open(TOKEN, '');
+		await waitFor(() => client.patches.length === 1);
+
+		await fs.outputFile(path.join(projectDir, 'Resources', '100%.js'), 'percent');
+		await waitFor(() => warnings.some(message => message.includes('Resources/100%.js')));
+		expect(server.current.has('100%.js')).to.equal(false);
+		expect(client.patches).to.have.length(1);
 	});
 
 	it('maps the platform directory to runtime paths', function () {

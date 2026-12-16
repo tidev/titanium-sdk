@@ -62,8 +62,16 @@ function send(message) {
 	socket.write(frame);
 }
 
+// Android decodes "%" escapes when it opens a file, so "%2e%2e" turns into "..".
+// Must match isSafePath() in server.js.
+// oxlint-disable-next-line no-control-regex
+const UNSAFE_PATH_CHARS_REGEXP = /[%\\:?#\x00-\x1f]/;
+
 function isSafePath(path) {
-	return typeof path === 'string' && path.length > 0 && path[0] !== '/' && path.split('/').indexOf('..') < 0;
+	if (typeof path !== 'string' || !path.length || UNSAFE_PATH_CHARS_REGEXP.test(path)) {
+		return false;
+	}
+	return path.split('/').every(segment => segment.length && segment !== '.' && segment !== '..');
 }
 
 function ensureParentDirectory(file) {
