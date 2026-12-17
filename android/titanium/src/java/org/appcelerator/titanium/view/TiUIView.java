@@ -1813,15 +1813,26 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 
 	protected KrollDict dictFromEvent(MotionEvent e)
 	{
-		TiDimension xDimension = new TiDimension((double) e.getX(), TiDimension.TYPE_LEFT);
-		TiDimension yDimension = new TiDimension((double) e.getY(), TiDimension.TYPE_TOP);
+		return dictFromEvent(e, 0);
+	}
+
+	/**
+	 * Creates event data from one pointer of a motion event.
+	 * @param e The motion event.
+	 * @param pointerIndex Index of the pointer in the motion event.
+	 * @return The pointer's position in the view, its force and size, and the event's source.
+	 */
+	protected KrollDict dictFromEvent(MotionEvent e, int pointerIndex)
+	{
+		TiDimension xDimension = new TiDimension((double) e.getX(pointerIndex), TiDimension.TYPE_LEFT);
+		TiDimension yDimension = new TiDimension((double) e.getY(pointerIndex), TiDimension.TYPE_TOP);
 
 		KrollDict data = new KrollDict();
 		data.put(TiC.EVENT_PROPERTY_X, xDimension.getAsDefault(this.nativeView));
 		data.put(TiC.EVENT_PROPERTY_Y, yDimension.getAsDefault(this.nativeView));
-		data.put(TiC.EVENT_PROPERTY_FORCE, (double) e.getPressure());
+		data.put(TiC.EVENT_PROPERTY_FORCE, (double) e.getPressure(pointerIndex));
 		data.put(TiC.EVENT_PROPERTY_OBSCURED, wasObscured(e));
-		data.put(TiC.EVENT_PROPERTY_SIZE, (double) e.getSize());
+		data.put(TiC.EVENT_PROPERTY_SIZE, (double) e.getSize(pointerIndex));
 		data.put(TiC.EVENT_PROPERTY_SOURCE, proxy);
 		return data;
 	}
@@ -1989,6 +2000,15 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 		touchable.setOnTouchListener(new OnTouchListener() {
 			int pointersDown = 0;
 			int touchSlop;
+			// Touch events report the pointer that went down first.
+			int touchPointerId = MotionEvent.INVALID_POINTER_ID;
+
+			private void fireTouchEvent(String eventName, MotionEvent event, int pointerIndex)
+			{
+				if (pointerIndex >= 0 && proxy != null && proxy.hierarchyHasListener(eventName)) {
+					fireSyncEvent(eventName, dictFromEvent(event, pointerIndex));
+				}
+			}
 
 			private void doRotationEvent(MotionEvent event)
 			{
@@ -2014,6 +2034,28 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 				// Fetch max distance finger can travel until it can't be considered a click/tap.
 				if (this.touchSlop <= 0) {
 					this.touchSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
+				}
+
+				// Touch events follow the pointer that went down first, as a view on iOS follows its first
+				// touch. When that pointer goes up while others stay down, its touch ends there: reporting
+				// the next pointer would make the position jump. That touchend is fired here, because a
+				// pinch that goes on with the other pointers returns before the touch events below.
+				int touchPointerIndex = event.findPointerIndex(this.touchPointerId);
+				switch (event.getActionMasked()) {
+					case MotionEvent.ACTION_DOWN:
+						this.touchPointerId = event.getPointerId(0);
+						touchPointerIndex = 0;
+						break;
+					case MotionEvent.ACTION_POINTER_UP:
+						if (event.getActionIndex() == touchPointerIndex) {
+							this.touchPointerId = MotionEvent.INVALID_POINTER_ID;
+							fireTouchEvent(TiC.EVENT_TOUCH_END, event, touchPointerIndex);
+						}
+						break;
+					case MotionEvent.ACTION_UP:
+					case MotionEvent.ACTION_CANCEL:
+						this.touchPointerId = MotionEvent.INVALID_POINTER_ID;
+						break;
 				}
 
 				// Store position where touch was released for the onClick() listener.
@@ -2096,9 +2138,7 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 
 				String motionEvent = motionEvents.get(event.getAction());
 				if (motionEvent != null) {
-					if (proxy != null && proxy.hierarchyHasListener(motionEvent)) {
-						fireSyncEvent(motionEvent, dictFromEvent(event));
-					}
+					fireTouchEvent(motionEvent, event, touchPointerIndex);
 				}
 
 				// Inside View.java, dispatchTouchEvent() does not call onTouchEvent() if this listener returns true. As
