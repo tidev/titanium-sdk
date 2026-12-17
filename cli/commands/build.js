@@ -62,9 +62,6 @@ export function config(logger, config, cli) {
 							abbr: 'f',
 							desc: 'force a full rebuild'
 						},
-						legacy: {
-							desc: 'build using the old Python-based builder.py; deprecated'
-						},
 						'skip-js-minify': {
 							default: false,
 							desc: `bypasses JavaScript minification; ${'simulator'.cyan} builds are never minified; only supported for ${'Android'.cyan} and ${'iOS'.cyan}`
@@ -139,8 +136,9 @@ export function config(logger, config, cli) {
 
 									// An explicit CLI SDK selection takes precedence over the project version.
 									const sdkOverride = cli.argv.$_?.some(arg => /^(?:--sdk(?:=|$)|-s)/.test(arg));
-									tiapp['sdk-version'] ||= cli.sdk.name;
-									if ((cli.argv.legacy || !sdkOverride) && !ti.validateCorrectSDK(logger, config, cli, 'build')) {
+									if (sdkOverride) {
+										tiapp['sdk-version'] ||= cli.sdk.name;
+									} else if (!ti.validateCorrectSDK(logger, config, cli, 'build')) {
 										throw new cli.GracefulShutdown();
 									}
 

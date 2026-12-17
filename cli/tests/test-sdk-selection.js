@@ -33,10 +33,10 @@ describe('SDK command selection', () => {
 		fs.removeSync(projectDir);
 	});
 
-	async function configureCommand(command, configure, { legacy = false, sdkArgs = [ '--sdk', '14.0.0.GA' ] } = {}) {
+	async function configureCommand(command, configure, { sdkArgs = [ '--sdk', '14.0.0.GA' ] } = {}) {
 		const sdk = { name: '14.0.0.GA', manifest: { version: '14.0.0' } };
 		const cli = {
-			argv: { sdk: sdk.name, platform: 'android', legacy, $_: [ command, ...sdkArgs ] },
+			argv: { sdk: sdk.name, platform: 'android', $_: [ command, ...sdkArgs ] },
 			sdk,
 			env: { sdks: { [sdk.name]: sdk } },
 			scanHooks() {},
@@ -58,16 +58,18 @@ describe('SDK command selection', () => {
 			expect(fs.readFileSync(path.join(projectDir, 'tiapp.xml'), 'utf8')).to.equal(xml);
 		});
 
-		it(`${command} fills an absent sdk-version in memory without rewriting the XML`, async () => {
-			const noSDK = xml.replace('<sdk-version>14.0.0.fixes</sdk-version>', '');
-			fs.writeFileSync(path.join(projectDir, 'tiapp.xml'), noSDK);
-			const { cli, options } = await configureCommand(command, configure);
+		for (const [ mode, sdkArgs ] of [ [ 'with --sdk', [ '--sdk', '14.0.0.GA' ] ], [ 'without --sdk', [] ] ]) {
+			it(`${command} fills an absent sdk-version in memory ${mode} without rewriting the XML`, async () => {
+				const noSDK = xml.replace('<sdk-version>14.0.0.fixes</sdk-version>', '');
+				fs.writeFileSync(path.join(projectDir, 'tiapp.xml'), noSDK);
+				const { cli, options } = await configureCommand(command, configure, { sdkArgs });
 
-			options.options['project-dir'].callback(projectDir);
+				options.options['project-dir'].callback(projectDir);
 
-			expect(cli.tiapp['sdk-version']).to.equal('14.0.0.GA');
-			expect(fs.readFileSync(path.join(projectDir, 'tiapp.xml'), 'utf8')).to.equal(noSDK);
-		});
+				expect(cli.tiapp['sdk-version']).to.equal('14.0.0.GA');
+				expect(fs.readFileSync(path.join(projectDir, 'tiapp.xml'), 'utf8')).to.equal(noSDK);
+			});
+		}
 
 		it(`${command} still validates the project SDK without an explicit override`, async () => {
 			// Starting in a subdirectory can make the CLI select a default SDK before
@@ -92,10 +94,4 @@ describe('SDK command selection', () => {
 			expect(() => options.options['project-dir'].callback(projectDir)).to.throw('Unexpected process.exit(1)');
 		});
 	}
-
-	it('keeps legacy build SDK validation', async () => {
-		const { options } = await configureCommand('build', buildConfig, { legacy: true });
-
-		expect(() => options.options['project-dir'].callback(projectDir)).to.throw('Unexpected process.exit(1)');
-	});
 });

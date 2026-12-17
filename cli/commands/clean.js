@@ -71,8 +71,9 @@ export function config(logger, config, cli) {
 
 								// An explicit CLI SDK selection takes precedence over the project version.
 								const sdkOverride = cli.argv.$_?.some(arg => /^(?:--sdk(?:=|$)|-s)/.test(arg));
-								tiapp['sdk-version'] ||= cli.sdk.name;
-								if ((cli.argv.legacy || !sdkOverride) && !ti.validateCorrectSDK(logger, config, cli, 'clean')) {
+								if (sdkOverride) {
+									tiapp['sdk-version'] ||= cli.sdk.name;
+								} else if (!ti.validateCorrectSDK(logger, config, cli, 'clean')) {
 									throw new cli.GracefulShutdown();
 								}
 
