@@ -154,58 +154,28 @@ static NSNumber *SystemFontWeightForName(NSString *name)
         }
       }
       if (font == nil) {
-        // Use UIKit's system font when no named font resolved.
-        if (_additionalSystemWeight != UIFontWeightRegular) {
-          UIFont *systemFont = [UIFont systemFontOfSize:self.size weight:_additionalSystemWeight];
-          if (self.isItalicStyle) {
-            UIFontDescriptor *descriptor = systemFont.fontDescriptor;
-            UIFontDescriptor *italicDescriptor = [descriptor fontDescriptorWithSymbolicTraits:descriptor.symbolicTraits | UIFontDescriptorTraitItalic];
-            if (italicDescriptor != nil) {
-              systemFont = [UIFont fontWithDescriptor:italicDescriptor size:self.size];
-            }
-          }
-          font = [systemFont retain];
-        } else if (self.isBoldWeight) {
-          UIFont *theFont = [UIFont systemFontOfSize:self.size weight:UIFontWeightBold];
-          if (self.isItalicStyle) {
-            NSString *fontFamily = [theFont familyName];
-            NSArray *fontNames = [UIFont fontNamesForFamilyName:fontFamily];
-            NSString *foundFontName = nil;
-            for (NSString *name in fontNames) {
-              if ([name rangeOfString:@"Bold"].location != NSNotFound) {
-                if (([name rangeOfString:@"Italic"].location != NSNotFound) || ([name rangeOfString:@"Oblique"].location != NSNotFound)) {
-                  foundFontName = name;
-                } else if ([name rangeOfString:@"It" options:NSBackwardsSearch].location == ([name length] - 2)) {
-                  foundFontName = name;
-                }
-              }
-              if (foundFontName != nil) {
-                break;
-              }
-            }
-            if (foundFontName != nil) {
-              font = [[UIFont fontWithName:foundFontName size:self.size] retain];
-            } else {
-              font = [theFont retain];
-            }
-          } else {
-            font = [theFont retain];
-          }
-        } else if (self.isItalicStyle) {
-          font = [[UIFont italicSystemFontOfSize:self.size] retain];
-        } else {
-          if (self.isSemiboldWeight) {
-            font = [[UIFont systemFontOfSize:self.size weight:UIFontWeightSemibold] retain];
-          } else if (self.isThinWeight) {
-            font = [[UIFont systemFontOfSize:self.size weight:UIFontWeightThin] retain];
-          } else if (self.isLightWeight) {
-            font = [[UIFont systemFontOfSize:self.size weight:UIFontWeightLight] retain];
-          } else if (self.isUltraLightWeight) {
-            font = [[UIFont systemFontOfSize:self.size weight:UIFontWeightUltraLight] retain];
-          } else {
-            font = [[UIFont systemFontOfSize:self.size] retain];
+        // Select the system weight before applying italics so UIKit preserves both traits.
+        UIFontWeight weight = _additionalSystemWeight;
+        if (self.isBoldWeight) {
+          weight = UIFontWeightBold;
+        } else if (self.isSemiboldWeight) {
+          weight = UIFontWeightSemibold;
+        } else if (self.isThinWeight) {
+          weight = UIFontWeightThin;
+        } else if (self.isLightWeight) {
+          weight = UIFontWeightLight;
+        } else if (self.isUltraLightWeight) {
+          weight = UIFontWeightUltraLight;
+        }
+        UIFont *systemFont = [UIFont systemFontOfSize:self.size weight:weight];
+        if (self.isItalicStyle) {
+          UIFontDescriptor *descriptor = systemFont.fontDescriptor;
+          UIFontDescriptor *italicDescriptor = [descriptor fontDescriptorWithSymbolicTraits:descriptor.symbolicTraits | UIFontDescriptorTraitItalic];
+          if (italicDescriptor != nil) {
+            systemFont = [UIFont fontWithDescriptor:italicDescriptor size:self.size];
           }
         }
+        font = [systemFont retain];
       }
     }
   }

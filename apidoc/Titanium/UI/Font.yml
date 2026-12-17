@@ -89,7 +89,8 @@ properties:
     description: |
         On iOS, the system font supports `ultralight`, `thin`, `light`, `regular`,
         `medium`, `semibold`, `bold`, `heavy`, and `black`. Omit `fontFamily` to
-        use the system font. On iOS, `normal` is an alias for `regular`.
+        use the system font. All nine system weights support `fontStyle: "italic"` on iOS.
+        On iOS, `normal` is an alias for `regular`.
 
         On Android, use `normal` or `bold`.
     type: String
