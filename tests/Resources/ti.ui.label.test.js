@@ -34,24 +34,35 @@ describe('Titanium.UI.Label', function () {
 		should(label.apiName).be.eql('Ti.UI.Label');
 	});
 
-	it.ios('renders nine system font weights and treats normal as regular', function (finish) {
+	it.ios('renders nine distinct system weights in upright and italic styles', function (finish) {
 		const weights = [ 'ultralight', 'thin', 'light', 'regular', 'medium', 'semibold', 'bold', 'heavy', 'black', 'normal' ];
-		const labels = weights.map(fontWeight => Ti.UI.createLabel({
+		const styles = [ 'normal', 'italic' ];
+		const rows = weights.map(fontWeight => styles.map(fontStyle => Ti.UI.createLabel({
 			text: 'Hamburgefonts',
-			font: { fontSize: 24, fontWeight },
-			width: 220,
-			height: 36,
+			font: { fontSize: 18, fontWeight, fontStyle },
+			width: 150,
+			height: 32,
 			color: 'black',
 			backgroundColor: 'white'
-		}));
+		})));
 		win = Ti.UI.createWindow({ layout: 'vertical', extendSafeArea: false });
-		win.add(labels);
+		for (const labels of rows) {
+			const row = Ti.UI.createView({ layout: 'horizontal', width: Ti.UI.SIZE, height: Ti.UI.SIZE });
+			row.add(labels);
+			win.add(row);
+		}
 		win.addEventListener('postlayout', function listener () {
 			win.removeEventListener('postlayout', listener);
 			try {
-				const images = labels.map(label => Ti.Utils.base64encode(label.toImage()).text);
-				should(new Set(images.slice(0, -1)).size).eql(9);
-				should(images[9]).eql(images[3]);
+				const images = rows.map(labels => labels.map(label => Ti.Utils.base64encode(label.toImage()).text));
+				for (const [index, style] of styles.entries()) {
+					const faces = images.map(row => row[index]);
+					should(new Set(faces.slice(0, -1)).size).eql(9, style);
+					should(faces[9]).eql(faces[3], style);
+				}
+				for (const [index, [upright, italic]] of images.entries()) {
+					should(upright).not.eql(italic, weights[index]);
+				}
 			} catch (error) {
 				return finish(error);
 			}
