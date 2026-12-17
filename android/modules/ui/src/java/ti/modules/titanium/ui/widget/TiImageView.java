@@ -536,6 +536,11 @@ public class TiImageView extends ViewGroup
 				justEndedPinch = false;
 			}
 
+			// The gesture detector must see every event, also those of a second pointer. It moves its scroll
+			// position when a pointer goes down or up. Without these events, a pan that goes on with the other
+			// finger jumps by the distance between the fingers. onScroll() ignores events with more than one pointer.
+			boolean gestureHandled = this.gestureDetector.onTouchEvent(event);
+
 			// If a pinch gesture is already in progress, only handle scale events
 			if (this.scaleGestureDetector.isInProgress()) {
 				this.scaleGestureDetector.onTouchEvent(event);
@@ -547,7 +552,7 @@ public class TiImageView extends ViewGroup
 				return scaleHandled;
 			}
 			// Single pointer: process both detectors as usual
-			return this.gestureDetector.onTouchEvent(event) || this.scaleGestureDetector.onTouchEvent(event);
+			return gestureHandled || this.scaleGestureDetector.onTouchEvent(event);
 		}
 
 		@Override
@@ -625,8 +630,9 @@ public class TiImageView extends ViewGroup
 		@Override
 		public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy)
 		{
-			// Only allow scrolls if image is zoomed, we're not pinch-zooming, AND we didn't just end a pinch
-			if (this.scaleGestureDetector.isInProgress() || currentScale <= 1.0f || justEndedPinch) {
+			// Only allow scrolls with one pointer, if image is zoomed, we're not pinch-zooming, AND we didn't just end a pinch
+			if (e2.getPointerCount() > 1 || this.scaleGestureDetector.isInProgress() || currentScale <= 1.0f
+				|| justEndedPinch) {
 				return false;
 			}
 
