@@ -69,12 +69,12 @@
   _configuration.title = title;
 }
 
-- (NSNumber *)titleLineBreakMode
+- (NSNumber *)ellipsize
 {
   return NUMINTEGER(_configuration.titleLineBreakMode);
 }
 
-- (void)setTitleLineBreakMode:(id)value
+- (void)setEllipsize:(id)value
 {
   if (![value isKindOfClass:[NSNumber class]] || CFGetTypeID((CFTypeRef)value) == CFBooleanGetTypeID()) {
     return;
