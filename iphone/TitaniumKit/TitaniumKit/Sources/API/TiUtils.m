@@ -1728,7 +1728,7 @@ If the new path starts with / and the base URL is app://..., we have to massage 
       result = result | value;
       break;
     default:
-      DebugLog(@"Invalid value passed for extendEdges %d", value);
+      DebugLog(@"Invalid screen edge value %d", value);
       break;
     }
   }

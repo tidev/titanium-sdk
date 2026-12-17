@@ -278,6 +278,14 @@
   [super preferredContentSizeDidChangeForChildContentContainer:container];
 }
 
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures
+{
+  if ([_proxy respondsToSelector:@selector(deferredSystemGestureEdges)]) {
+    return [(id<TiWindowProtocol>)_proxy deferredSystemGestureEdges];
+  }
+  return UIRectEdgeNone;
+}
+
 #pragma mark - HomeIndicatorAutoHidden
 
 - (BOOL)prefersHomeIndicatorAutoHidden
