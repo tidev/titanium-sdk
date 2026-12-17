@@ -110,11 +110,16 @@
     // time only gets its safe area once it is in the window). Waiting for the layout timer would draw one frame
     // with the old layout, so the content would jump into the safe area afterwards.
     // Only this window is laid out here, everything else that is queued stays with the layout timer.
-    [self layoutPendingWindow];
-    if ([_proxy willBeRelaying]) {
-      // The safe area changed while the window was laid out, which queues the window once more.
+    // UIKit can call this from inside the animation of a transition (a window that opens while another one
+    // closes, a tab switch). Views that get their frame here would then animate in from their old or empty
+    // frame, so lay out without animation, as the layout timer does.
+    [UIView performWithoutAnimation:^{
       [self layoutPendingWindow];
-    }
+      if ([_proxy willBeRelaying]) {
+        // The safe area changed while the window was laid out, which queues the window once more.
+        [self layoutPendingWindow];
+      }
+    }];
   }
 #endif
   [super viewDidLayoutSubviews];
