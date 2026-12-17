@@ -156,6 +156,8 @@ DEFINE_EXCEPTIONS
   [self.proxy replaceValue:focusedTabProxy forKey:@"activeTab" notification:NO];
   [focusedTabProxy replaceValue:[NSNumber numberWithBool:YES] forKey:@"active" notification:NO];
 
+  [[[self.proxy owningInstance] controller] setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+
   // If we're in the middle of opening, the focus happens once the tabgroup is opened
   if (![(TiWindowProxy *)[self proxy] opening]) {
     if ([self.proxy _hasListeners:@"focus"]) {
