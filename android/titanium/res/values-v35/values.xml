@@ -19,4 +19,10 @@
 		<item name="android:windowLightNavigationBar">false</item>
 		<item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
 	</style>
+
+	<!-- The Material3 theme switches between dark and light, so the bar icons follow the active mode. -->
+	<style name="Theme.Titanium.Material3.DayNight" parent="Theme.Material3.DynamicColors.DayNight">
+		<item name="android:windowLightStatusBar">?attr/isLightTheme</item>
+		<item name="android:windowLightNavigationBar">?attr/isLightTheme</item>
+	</style>
 </resources>
