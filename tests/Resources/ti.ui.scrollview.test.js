@@ -45,6 +45,31 @@ describe('Titanium.UI.ScrollView', function () {
 		should(bar.contentHeight).be.a.String(); // defaults to undefined on Android and iOS
 	});
 
+	it.ios('allows viewport overflow only when clipping is disabled', async () => {
+		win = Ti.UI.createWindow();
+		const host = Ti.UI.createView({ width: 160, height: 160, backgroundColor: 'white' });
+		const scrollView = Ti.UI.createScrollView({
+			top: 20, left: 20, width: 80, height: 60,
+			contentWidth: 80, contentHeight: 100,
+			showVerticalScrollIndicator: false,
+			clipMode: Ti.UI.iOS.CLIP_MODE_DISABLED
+		});
+		scrollView.add(Ti.UI.createView({ top: 0, left: 0, width: 80, height: 100, backgroundColor: 'red' }));
+		host.add(scrollView);
+		win.add(host);
+		await win.open();
+
+		const snapshot = () => Ti.Utils.base64encode(host.toImage()).text;
+		const overflow = snapshot();
+		scrollView.clipMode = Ti.UI.iOS.CLIP_MODE_DEFAULT;
+		const clipped = snapshot();
+		should(clipped).not.eql(overflow);
+		scrollView.clipMode = Ti.UI.iOS.CLIP_MODE_ENABLED;
+		should(snapshot()).eql(clipped);
+		scrollView.clipMode = Ti.UI.iOS.CLIP_MODE_DISABLED;
+		should(snapshot()).eql(overflow);
+	});
+
 	it('contentOffset', function (finish) {
 		const win = Ti.UI.createWindow();
 		const scrollView = Ti.UI.createScrollView({
