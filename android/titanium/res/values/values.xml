@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 	<!-- Titanium's light theme colors. -->
 	<color name="ti_light_primary">#3475E0</color>
 	<color name="ti_light_primary_dark">#303F9F</color>
@@ -188,7 +188,11 @@
 	</style>
 
 	<!-- Titanium style supporting dark/light theme switching with an action bar. -->
-	<style name="Theme.Titanium.Material3.DayNight" parent="Theme.Material3.DynamicColors.DayNight"/>
+	<style name="Theme.Titanium.Material3.DayNight" parent="Theme.Material3.DynamicColors.DayNight">
+		<!-- Draw dark system bar icons in light mode and light icons in dark mode. -->
+		<item name="android:windowLightNavigationBar" tools:targetApi="27">?attr/isLightTheme</item>
+		<item name="android:windowLightStatusBar">?attr/isLightTheme</item>
+	</style>
 
 	<!-- Titanium style supporting dark/light theme switching without an action bar. -->
 	<style name="Theme.Titanium.Material3.DayNight.NoTitleBar" parent="Theme.Titanium.Material3.DayNight">
