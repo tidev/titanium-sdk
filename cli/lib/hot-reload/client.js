@@ -29,6 +29,9 @@ const manifestFile = Ti.Filesystem.getFile(rootDir.nativePath, 'manifest');
 const indexFile = Ti.Filesystem.getFile(rootDir.nativePath, 'files', 'index.json');
 
 let socket = null;
+// Holds the socket from connect() until the next one. While it connects, nothing else in JS refers to it.
+// Without this reference, the garbage collector can free it before the "connected" event hands it out.
+let connection = null;
 let pending = Ti.createBuffer({ length: 0 });
 let reconnectTimer = null;
 let restarting = false;
@@ -241,7 +244,7 @@ function scheduleReconnect() {
 }
 
 function connect() {
-	const tcp = Ti.Network.Socket.createTCP({
+	connection = Ti.Network.Socket.createTCP({
 		host: config.host,
 		port: config.port,
 		connected: function (e) {
@@ -277,7 +280,7 @@ function connect() {
 			scheduleReconnect();
 		}
 	});
-	tcp.connect();
+	connection.connect();
 }
 
 connect();
