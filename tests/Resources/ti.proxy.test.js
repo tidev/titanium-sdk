@@ -82,7 +82,7 @@ describe('Titanium.Proxy', () => {
 					clearInterval(timer);
 					finish(new Error(`${alive} of ${refs.length} objects were never collected`));
 				} else {
-					held = held.length < 40 ? held.concat([ new Array(1000000).fill(1.5) ]) : [];
+					held = held.length < 10 ? held.concat([ new Array(1000000).fill(1.5) ]) : [];
 				}
 			}, 5);
 		}
