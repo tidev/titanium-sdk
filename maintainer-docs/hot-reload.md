@@ -108,6 +108,7 @@ Each frame is a `uint32` header length (big endian), a JSON header, and an optio
 | `iphone/TitaniumKit/TitaniumKit/Sources/API/TiHost.m` | Finds the override directory and the override file for a resource. |
 | `iphone/TitaniumKit/TitaniumKit/Sources/API/AssetsModule.m` | Reads the override of a JS or JSON file and of the require index. |
 | `iphone/Classes/TiNetworkSocketTCPProxy.m` | Fix for a crash when the socket closes just before the restart. |
+| `iphone/TitaniumKit/TitaniumKit/Sources/Kroll/KrollCallback.m` | Fix for a crash after a restart when callbacks share one JS function. |
 
 Run the server tests with this command:
 
