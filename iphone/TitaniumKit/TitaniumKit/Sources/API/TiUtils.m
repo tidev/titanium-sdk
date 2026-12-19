@@ -256,7 +256,11 @@ static NSDictionary *sizeMap = nil;
 
 + (UIInterfaceOrientation)interfaceOrientation
 {
-  UIWindowScene *scene = [TiUtils windowScene];
+  return [self interfaceOrientationForScene:[self windowScene]];
+}
+
++ (UIInterfaceOrientation)interfaceOrientationForScene:(UIWindowScene *)scene
+{
   if (scene == nil) {
     return UIInterfaceOrientationUnknown;
   }
@@ -1779,14 +1783,19 @@ If the new path starts with / and the base URL is app://..., we have to massage 
 
 + (CGRect)frameForController:(UIViewController *)theController
 {
-  CGRect mainScreen = UIScreen.mainScreen.bounds;
-  CGRect rect = UIApplication.sharedApplication.keyWindow.frame;
-  NSUInteger edges = [theController edgesForExtendedLayout];
-  // Check if I cover status bar
-  if (((edges & UIRectEdgeTop) != 0)) {
-    return mainScreen;
+  UIWindow *sceneWindow = nil;
+  if ([theController isViewLoaded]) {
+    sceneWindow = theController.view.window;
   }
-  return rect;
+  if (sceneWindow == nil) {
+    sceneWindow = UIApplication.sharedApplication.keyWindow;
+  }
+  // UIScreen.mainScreen does not follow the scene size (e.g. on the iPhone Duo it stays
+  // at the letterboxed size after rotating), so size the controller to its window.
+  if (sceneWindow != nil) {
+    return sceneWindow.bounds;
+  }
+  return UIScreen.mainScreen.bounds;
 }
 
 + (void)applyColor:(TiColor *)color toNavigationController:(UINavigationController *)navController
@@ -2212,7 +2221,11 @@ If the new path starts with / and the base URL is app://..., we have to massage 
 
 + (BOOL)forceTouchSupported
 {
-  return [[[[TiApp app] window] traitCollection] forceTouchCapability] == UIForceTouchCapabilityAvailable;
+  UIWindow *sceneWindow = [TiApp app].window;
+  if (sceneWindow == nil) {
+    sceneWindow = UIApplication.sharedApplication.keyWindow;
+  }
+  return [[sceneWindow traitCollection] forceTouchCapability] == UIForceTouchCapabilityAvailable;
 }
 
 + (BOOL)livePhotoSupported

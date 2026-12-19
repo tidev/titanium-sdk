@@ -9,6 +9,7 @@ package org.appcelerator.titanium;
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.appcelerator.kroll.KrollDict;
@@ -35,6 +36,7 @@ import org.appcelerator.titanium.util.TiActivityResultHandler;
 import org.appcelerator.titanium.util.TiActivitySupport;
 import org.appcelerator.titanium.util.TiActivitySupportHelper;
 import org.appcelerator.titanium.util.TiColorHelper;
+import org.appcelerator.titanium.util.TiImageCache;
 import org.appcelerator.titanium.util.TiConvert;
 import org.appcelerator.titanium.util.TiMenuSupport;
 import org.appcelerator.titanium.util.TiUIHelper;
@@ -65,11 +67,14 @@ import android.content.IntentSender;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.content.res.TypedArray;
 import android.graphics.Insets;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.PowerManager;
@@ -99,6 +104,8 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 	private static final String TAG = "TiBaseActivity";
 
 	private boolean onDestroyFired = false;
+	private boolean wasFinishCalled = false; // Set true if finish() or finishAffinity() was called on this activity.
+	private boolean isFinishRequested = false; // Set true once this activity started to finish and its window was removed.
 	private int originalOrientationMode = -1;
 	private boolean inForeground = false; // Indicates whether this activity is in foreground or not.
 	private final TiWeakList<OnLifecycleEvent> lifecycleListeners = new TiWeakList<>();
@@ -551,6 +558,37 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		}
 	}
 
+	/**
+	 * Applies the theme's "android:windowLightStatusBar" and "android:windowLightNavigationBar"
+	 * attributes to the window's system bar appearance.
+	 * <p>
+	 * The OS only applies these via legacy "systemUiVisibility" flags, which are ignored once the
+	 * WindowInsetsController has been used. With edge-to-edge, a light theme could then end up with
+	 * light icons over a light background (seen with bottom navigation TabGroups on Android 15+).
+	 * Called before the Window/TabGroup proxy's windowCreated() so its properties still win.
+	 */
+	protected void applyThemeSystemBarAppearance()
+	{
+		// Note: Attribute IDs must be in ascending order.
+		final TypedArray typedArray = getTheme().obtainStyledAttributes(new int[] {
+			android.R.attr.windowLightStatusBar,
+			android.R.attr.windowLightNavigationBar
+		});
+		try {
+			final Window window = getWindow();
+			final WindowInsetsControllerCompat insetsController = WindowCompat
+				.getInsetsController(window, window.getDecorView());
+			if (typedArray.hasValue(0)) {
+				insetsController.setAppearanceLightStatusBars(typedArray.getBoolean(0, false));
+			}
+			if (typedArray.hasValue(1)) {
+				insetsController.setAppearanceLightNavigationBars(typedArray.getBoolean(1, false));
+			}
+		} finally {
+			typedArray.recycle();
+		}
+	}
+
 	// Subclasses can override to handle post-creation (but pre-message fire) logic
 	protected void windowCreated(Bundle savedInstanceState)
 	{
@@ -640,6 +678,9 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 			Log.d(TAG, "windowSoftInputMode: " + softInputMode, Log.DEBUG_MODE);
 			getWindow().setSoftInputMode(softInputMode);
 		}
+
+		// Apply the theme's light/dark system bar icon settings before the proxy can override them.
+		applyThemeSystemBarAppearance();
 
 		// If this activity was created by a Window/TabGroup proxy, then give it this activity's reference.
 		int windowId = getIntentInt(TiC.INTENT_PROPERTY_WINDOW_ID, TiActivityWindows.INVALID_WINDOW_ID);
@@ -1089,6 +1130,12 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 	 */
 	protected void handleBackNavigation()
 	{
+		// Ignore a back navigation that arrives after this activity started to finish.
+		// Its window is no longer counted as open, so the exit handling below would be wrong.
+		if (this.isFinishRequested) {
+			return;
+		}
+
 		// If the soft keyboard is showing, back must only dismiss it. This matches the legacy
 		// back-key behavior where the IME consumed KEYCODE_BACK before it reached the activity.
 		// With "enableOnBackInvokedCallback" enabled, some IMEs do not register their own back
@@ -1375,6 +1422,8 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		 * to lose all it's content when the activity is recreated.
 		 */
 		getTiApp().setRootActivity(null);
+		// Clearing image cache for night mode change
+		TiImageCache.clear();
 		this.recreate();
 	}
 
@@ -1388,10 +1437,35 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 	public void applyNightMode()
 	{
 		int mode = AppCompatDelegate.getDefaultNightMode();
-		if (this.inForeground && (mode != this.lastNightMode)) {
-			this.lastNightMode = mode;
+		if (!this.inForeground || (mode == this.lastNightMode)) {
+			return;
+		}
+		this.lastNightMode = mode;
+
+		// Different mode ids can resolve to the theme already shown, such as FOLLOW_SYSTEM
+		// replacing UNSPECIFIED, or YES while the system is dark. Only recreate on a real change.
+		int nightFlags = resolveNightModeFlags(mode);
+		if ((nightFlags == Configuration.UI_MODE_NIGHT_UNDEFINED)
+			|| (nightFlags != (this.lastUIModeFlags & Configuration.UI_MODE_NIGHT_MASK))) {
 			this.updateActivity();
 		}
+	}
+
+	private int resolveNightModeFlags(int mode)
+	{
+		switch (mode) {
+			case AppCompatDelegate.MODE_NIGHT_YES:
+				return Configuration.UI_MODE_NIGHT_YES;
+			case AppCompatDelegate.MODE_NIGHT_NO:
+				return Configuration.UI_MODE_NIGHT_NO;
+			case AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM:
+			case AppCompatDelegate.MODE_NIGHT_UNSPECIFIED:
+				// Same source AppCompat reads to resolve these two modes.
+				return getApplicationContext().getResources().getConfiguration().uiMode
+					& Configuration.UI_MODE_NIGHT_MASK;
+		}
+		// Time and battery based modes can only be resolved by AppCompat, so treat them as a change.
+		return Configuration.UI_MODE_NIGHT_UNDEFINED;
 	}
 
 	@Override
@@ -1605,6 +1679,10 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		tiApp.setCurrentActivity(this, this);
 		TiApplication.updateActivityTransitionState(false);
 
+		// Activities are added to the stack in onCreate() order. After a recreation, such as a
+		// night mode change, that order no longer matches what is on screen.
+		TiApplication.moveToTopOfActivityStack(this);
+
 		synchronized (lifecycleListeners.synchronizedList())
 		{
 			for (OnLifecycleEvent listener : lifecycleListeners.nonNull()) {
@@ -1786,10 +1864,12 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		boolean isFinishing = isFinishing();
 
 		// If activities is finished (not coming back), then stop tracking the activity and remove from collection.
+		boolean hadTiWindow = false;
 		if (isFinishing) {
 			if (this.launchIntent != null) {
 				int windowId =
 					this.launchIntent.getIntExtra(TiC.INTENT_PROPERTY_WINDOW_ID, TiActivityWindows.INVALID_WINDOW_ID);
+				hadTiWindow = (windowId != TiActivityWindows.INVALID_WINDOW_ID);
 				TiActivityWindows.removeWindow(windowId);
 			}
 			TiActivitySupportHelpers.removeSupportHelper(supportHelperId);
@@ -1813,6 +1893,20 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 			view = null;
 		}
 		if (window != null) {
+			// If the OS is recreating this activity (such as on a dark/light theme switch), then keep the
+			// activity proxy's properties (onCreateOptionsMenu, onResume, etc.) and the ActionBar settings
+			// applied from JS so the window can re-apply them to the new activity.
+			if (!isFinishing && (activityProxy != null)) {
+				KrollDict activityProperties = null;
+				if (activityProxy.getProperties() != null) {
+					activityProperties = new KrollDict(activityProxy.getProperties());
+				}
+				Map<String, Object> actionBarState = null;
+				if (activityProxy.peekActionBar() != null) {
+					actionBarState = activityProxy.peekActionBar().getStateToRestore();
+				}
+				window.setSavedActivityState(activityProperties, actionBarState);
+			}
 			window.closeFromActivity(isFinishing);
 			window = null;
 		}
@@ -1837,6 +1931,44 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		//       and intends to restore it later. We don't want to terminate the JS runtime in this case.
 		//       This happens when "Don't keep activities" is enabled or "Background process limit" is exceeded.
 		KrollRuntime.decrementActivityRefCount(isFinishing);
+
+		// If the OS destroyed the last window activity without going through our finish() method,
+		// then the root activity is left alive with no UI. This happens when the root activity is
+		// relaunched with "singleTask" launch mode or with CLEAR_TOP|SINGLE_TOP flags while the
+		// app is backgrounded. Restart the app so the user doesn't end up on a blank screen.
+		if (isFinishing && !this.wasFinishCalled && hadTiWindow) {
+			restartIfRootActivityIsEmpty();
+		}
+	}
+
+	/**
+	 * Restarts the Titanium runtime if the root activity is still alive, but all "Ti.UI.Window" activities
+	 * have been destroyed by the OS. To be called from the onDestroy() method of a window activity.
+	 */
+	private void restartIfRootActivityIsEmpty()
+	{
+		if (!TiBaseActivity.canFinishRoot || !TiRootActivity.isScriptRunning()) {
+			return;
+		}
+		if (TiActivityWindows.getWindowCount() > 0) {
+			return;
+		}
+		final TiRootActivity rootActivity = getTiApp().getRootActivity();
+		if ((rootActivity == null) || rootActivity.isFinishing() || rootActivity.isDestroyed()) {
+			return;
+		}
+		// Note: Post this check since the root activity might be destroyed too, such as via CLEAR_TOP.
+		new Handler(Looper.getMainLooper()).post(() -> {
+			TiRootActivity currentRoot = getTiApp().getRootActivity();
+			if ((currentRoot != rootActivity) || currentRoot.isFinishing() || currentRoot.isDestroyed()) {
+				return;
+			}
+			if (!TiBaseActivity.canFinishRoot || (TiActivityWindows.getWindowCount() > 0)) {
+				return;
+			}
+			Log.w(TAG, "All window activities were destroyed by the OS. Restarting app.");
+			getTiApp().softRestart();
+		});
 	}
 
 	@Override
@@ -1939,13 +2071,43 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		// Remove this activity from the app-wide Titanium UI stack.
 		TiApplication.removeFromActivityStack(this);
 
+		// Stop counting this activity's window as open while the exit transition runs.
+		removeFinishingWindow();
+
 		// Finish this activity after its exit transition, if supported.
 		super.finishAfterTransition();
+	}
+
+	/**
+	 * Removes this activity's window from the global collection as soon as this activity finishes.
+	 * <p>
+	 * The OS can call onDestroy() long after finish(). If the window stays in the collection until then,
+	 * a 2nd back navigation on the window below does not see that it is the last window. The root
+	 * activity is then left alive with no UI, which shows the launch screen.
+	 */
+	private void removeFinishingWindow()
+	{
+		this.isFinishRequested = true;
+		if (this.launchIntent != null) {
+			TiActivityWindows.removeWindow(
+				this.launchIntent.getIntExtra(TiC.INTENT_PROPERTY_WINDOW_ID, TiActivityWindows.INVALID_WINDOW_ID));
+		}
+	}
+
+	@Override
+	public void finishAffinity()
+	{
+		this.wasFinishCalled = true;
+		super.finishAffinity();
 	}
 
 	@Override
 	public void finish()
 	{
+		// Flag that Titanium or the Android framework (ex: back navigation) called finish() on this activity,
+		// as opposed to the OS destroying this activity directly when clearing the task above the root activity.
+		this.wasFinishCalled = true;
+
 		// Do not continue if already called.
 		if (isFinishing()) {
 			return;
@@ -1978,6 +2140,9 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 				TiApplication.terminateActivityStack();
 			}
 		}
+
+		// Stop counting this activity's window as open. Must be done after the above root activity handling.
+		removeFinishingWindow();
 	}
 
 	/**

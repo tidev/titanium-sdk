@@ -92,7 +92,6 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
 - (void)didOrientNotify:(NSNotification *)notification;
 - (void)keyboardWillChangeFrame:(NSNotification *)notification;
 - (void)keyboardDidChangeFrame:(NSNotification *)notification;
-- (void)adjustFrameForUpSideDownOrientation:(NSNotification *)notification;
 @end
 
 @implementation TiRootViewController
@@ -108,6 +107,7 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   RELEASE_TO_NIL(containedWindows);
   RELEASE_TO_NIL(modalWindows);
   RELEASE_TO_NIL(hostView);
+  RELEASE_TO_NIL(hingeInteraction);
 
   WARN_IF_BACKGROUND_THREAD; // NSNotificationCenter is not thread-safe!
   NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
@@ -154,7 +154,6 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
     [nc addObserver:self selector:@selector(didOrientNotify:) name:UIDeviceOrientationDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(keyboardWillChangeFrame:) name:UIKeyboardWillChangeFrameNotification object:nil];
     [nc addObserver:self selector:@selector(keyboardDidChangeFrame:) name:UIKeyboardDidChangeFrameNotification object:nil];
-    [nc addObserver:self selector:@selector(adjustFrameForUpSideDownOrientation:) name:UIApplicationDidChangeStatusBarFrameNotification object:nil];
     [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
   }
   return self;
@@ -207,7 +206,7 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   theHost = hostView;
 
   if (defaultImageView != nil) {
-    [self rotateDefaultImageViewToOrientation:[TiUtils interfaceOrientation]];
+    [self rotateDefaultImageViewToOrientation:[TiUtils interfaceOrientationForScene:self.view.window.windowScene]];
     [theHost addSubview:defaultImageView];
   }
   [rootView becomeFirstResponder];
@@ -238,7 +237,13 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
 
   [ourView setBackgroundColor:chosenColor];
   [[ourView superview] setBackgroundColor:chosenColor];
-  [[UIApplication sharedApplication] keyWindow].backgroundColor = chosenColor;
+  UIWindow *sceneWindow = nil;
+  if ([self isViewLoaded]) {
+    sceneWindow = [self view].window;
+  }
+  if (sceneWindow != nil) {
+    sceneWindow.backgroundColor = chosenColor;
+  }
   if (bgImage != nil) {
     [[ourView layer] setContents:(id)bgImage.CGImage];
   } else {
@@ -527,7 +532,10 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
 
 - (UIView *)viewForKeyboardAccessory;
 {
-  return [[[[TiApp app] window] subviews] lastObject];
+  if (![self isViewLoaded]) {
+    return nil;
+  }
+  return [[[self view].window subviews] lastObject];
 }
 
 - (void)extractKeyboardInfo:(NSDictionary *)userInfo
@@ -587,7 +595,8 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   }
   [focusedToolbar setBounds:focusedToolbarBounds];
 
-  CGFloat keyboardHeight = endingFrame.origin.y;
+  UIWindow *keyboardWindow = self.view.window;
+  CGFloat keyboardHeight = [keyboardWindow convertRect:endFrame fromCoordinateSpace:keyboardWindow.screen.coordinateSpace].origin.y;
 
   if ((scrolledView != nil) && (keyboardHeight > 0)) // If this isn't IN the toolbar, then we update the scrollviews to compensate.
   {
@@ -695,6 +704,11 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
     [leavingAccessoryView removeFromSuperview];
     RELEASE_TO_NIL(leavingAccessoryView);
   }
+}
+
+- (TiWindowProxy *)rootWindowProxy
+{
+  return [containedWindows firstObject];
 }
 
 - (UIView *)topWindowProxyView
@@ -1020,39 +1034,6 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   return TI_ORIENTATION_ALLOWED([self getFlags:check], toInterfaceOrientation) ? YES : NO;
 }
 
-- (void)adjustFrameForUpSideDownOrientation:(NSNotification *)notification
-{
-  if ((![TiUtils isIPad]) && ([TiUtils interfaceOrientation] == UIInterfaceOrientationPortraitUpsideDown)) {
-    CGRect statusBarFrame = [TiUtils windowScene].statusBarManager.statusBarFrame;
-    if (statusBarFrame.size.height == 0) {
-      return;
-    }
-
-    CGRect mainScreenBounds = [[UIScreen mainScreen] bounds];
-    CGRect viewBounds = [[self view] bounds];
-
-    // Need to do this to force navigation bar to draw correctly on iOS 7
-    [[NSNotificationCenter defaultCenter] postNotificationName:kTiFrameAdjustNotification object:nil];
-    if (statusBarFrame.size.height > 20) {
-      if (viewBounds.size.height != (mainScreenBounds.size.height - statusBarFrame.size.height)) {
-        CGRect newBounds = CGRectMake(0, 0, mainScreenBounds.size.width, mainScreenBounds.size.height - statusBarFrame.size.height);
-        CGPoint newCenter = CGPointMake(mainScreenBounds.size.width / 2, (mainScreenBounds.size.height - statusBarFrame.size.height) / 2);
-        [[self view] setBounds:newBounds];
-        [[self view] setCenter:newCenter];
-        [[self view] setNeedsLayout];
-      }
-    } else {
-      if (viewBounds.size.height != mainScreenBounds.size.height) {
-        CGRect newBounds = CGRectMake(0, 0, mainScreenBounds.size.width, mainScreenBounds.size.height);
-        CGPoint newCenter = CGPointMake(mainScreenBounds.size.width / 2, mainScreenBounds.size.height / 2);
-        [[self view] setBounds:newBounds];
-        [[self view] setCenter:newCenter];
-        [[self view] setNeedsLayout];
-      }
-    }
-  }
-}
-
 #ifdef DEVELOPER
 - (void)viewWillLayoutSubviews
 {
@@ -1080,7 +1061,6 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   }
   forceLayout = NO;
   [super viewDidLayoutSubviews];
-  [self adjustFrameForUpSideDownOrientation:nil];
 }
 
 - (BOOL)automaticallyForwardAppearanceAndRotationMethodsToChildViewControllers
@@ -1118,6 +1098,20 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   if (activeAlertControllerCount == 0) {
     UIViewController *topVC = [self topPresentedController];
     if (topVC == self) {
+      // Only trigger orientation change if this controller's window is in the foreground.
+      // In multi-scene mode, a background scene closing an alert should not
+      // force orientation changes on the foreground scene.
+      if (@available(iOS 13.0, *)) {
+        UIWindow *sceneWindow = nil;
+        if ([self isViewLoaded]) {
+          sceneWindow = [self view].window;
+        }
+        if (sceneWindow != nil && ![sceneWindow isKeyWindow]) {
+          // This scene is not in the foreground — skip orientation change
+          [self dismissKeyboard];
+          return;
+        }
+      }
       [self didCloseWindow:nil];
     } else {
       [self dismissKeyboard];
@@ -1192,7 +1186,7 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
 
 - (void)refreshOrientationWithDuration:(id)unused
 {
-  if (![[TiApp app] windowIsKeyWindow]) {
+  if (![self isViewLoaded] || ![[self view].window isKeyWindow]) {
     VerboseLog(@"[DEBUG] RETURNING BECAUSE WE ARE NOT KEY WINDOW");
     return;
   }
@@ -1209,7 +1203,7 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
     }
   }
 
-  UIInterfaceOrientation current = [TiUtils interfaceOrientation];
+  UIInterfaceOrientation current = [TiUtils interfaceOrientationForScene:self.view.window.windowScene];
 
 #if !TARGET_OS_MACCATALYST
   // Let UIKit re-evaluate -supportedInterfaceOrientations. If the current orientation is still
@@ -1221,17 +1215,34 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
     return;
   }
 
+  // Some windowing modes, e.g. the iPhone Duo, refuse programmatic orientation changes. The system owns
+  // the orientation there, so the layout follows it. The refusal is remembered for this orientation only
+  // and forgotten with the next size transition (rotation, fold, split screen), so a transient denial
+  // on a regular iPhone does not disable forced orientations for the rest of the session.
+  if (deniedGeometryTarget == target) {
+    [self resetTransformAndForceLayout:NO];
+    return;
+  }
+
   if ([TiSharedConfig defaultConfig].debugEnabled) {
     DebugLog(@"Forcing rotation to %d. Current Orientation %d. This is not good UI design. Please reconsider.", target, current);
   }
 
-  UIWindowScene *scene = [TiUtils windowScene];
+  UIWindowScene *scene = self.view.window.windowScene;
   if (scene == nil) {
     return;
   }
+  __block TiRootViewController *blockSelf = self;
   UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:TiMaskForOrientation(target)];
   [scene requestGeometryUpdateWithPreferences:preferences
                                  errorHandler:^(NSError *error) {
+                                   // The iPhone Duo answers with UISceneErrorCodeGeometryRequestDenied (101)
+                                   if ([error.domain isEqualToString:UISceneErrorDomain] && (error.code == UISceneErrorCodeGeometryRequestUnsupported || error.code == UISceneErrorCodeGeometryRequestDenied)) {
+                                     DebugLog(@"[WARN] The windowing mode does not allow a programmatic change to orientation %d, leaving the orientation to the system until the next size transition: %@", target, error.localizedDescription);
+                                     blockSelf->deniedGeometryTarget = target;
+                                     [blockSelf resetTransformAndForceLayout:NO];
+                                     return;
+                                   }
                                    DebugLog(@"[WARN] Could not rotate to orientation %d: %@", target, error.localizedDescription);
                                  }];
   [preferences release];
@@ -1416,6 +1427,12 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   if ([self respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {
     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
   }
+
+#if IS_SDK_IOS_27_1
+  if (@available(iOS 27.1, *)) {
+    [self setNeedsUpdateOfVerticalBarConfiguration];
+  }
+#endif
 }
 
 - (void)setParentOrientationController:(id<TiOrientationController>)newParent
@@ -1513,6 +1530,9 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
 
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
 {
+  // A new size may come with a windowing mode that allows geometry requests again (or was a transition
+  // during which a request was denied), so forced orientations are retried after it.
+  deniedGeometryTarget = UIInterfaceOrientationUnknown;
   for (id<TiWindowProtocol> thisWindow in containedWindows) {
     [thisWindow viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
   }
@@ -1526,7 +1546,7 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   // while the device lies flat), so record the resulting interface orientation once the transition is done.
   [coordinator animateAlongsideTransition:nil
                                completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-                                 UIInterfaceOrientation resultingOrientation = [TiUtils interfaceOrientation];
+                                 UIInterfaceOrientation resultingOrientation = [TiUtils interfaceOrientationForScene:self.view.window.windowScene];
                                  if (resultingOrientation != UIInterfaceOrientationUnknown) {
                                    [self updateOrientationHistory:resultingOrientation];
                                  }
@@ -1558,6 +1578,43 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   [super preferredContentSizeDidChangeForChildContentContainer:container];
 }
 
+#pragma mark - Hinge (iPhone Duo)
+
+- (void)setHingeObservationEnabled:(BOOL)enabled
+{
+#if IS_SDK_IOS_27_1
+  if (@available(iOS 27.1, *)) {
+    TiThreadPerformOnMainThread(
+        ^{
+          if (!enabled) {
+            if (hingeInteraction != nil) {
+              [[self view] removeInteraction:hingeInteraction];
+              RELEASE_TO_NIL(hingeInteraction);
+            }
+            return;
+          }
+
+          if (hingeInteraction != nil) {
+            return;
+          }
+
+          __block TiRootViewController *blockSelf = self;
+          hingeInteraction = [[UIHingeInteraction alloc] initWithUpdateHandler:^(UIHingeInteraction *interaction, UIHingeInteractionUpdate *update) {
+            // A nil hinge means the interaction left a hierarchy that provides hinge updates
+            UIHinge *hinge = update.hinge;
+            NSDictionary *info = @{
+              @"status" : @(hinge != nil ? hinge.status : UIHingeStatusUnknown),
+              @"angle" : @(hinge != nil ? hinge.angle * 180.0 / M_PI : 0.0)
+            };
+            [[NSNotificationCenter defaultCenter] postNotificationName:kTiHingeChanged object:blockSelf userInfo:info];
+          }];
+          [[self view] addInteraction:hingeInteraction];
+        },
+        NO);
+  }
+#endif
+}
+
 #pragma mark - HomeIndicatorAutoHidden
 
 - (BOOL)prefersHomeIndicatorAutoHidden
@@ -1567,6 +1624,20 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
   }
   return NO;
 }
+
+#pragma mark - Vertical Bar Behavior (iPhone Duo)
+
+#if IS_SDK_IOS_27_1
+- (UIVerticalBarBehavior)preferredVerticalBarBehavior
+{
+  id<TiWindowProtocol> topWindow = [containedWindows lastObject];
+  if (topWindow != nil && [topWindow respondsToSelector:@selector(preferredVerticalBarBehavior)]) {
+    return [topWindow preferredVerticalBarBehavior] == UIVerticalBarBehaviorDisabled ? UIVerticalBarBehaviorDisabled : UIVerticalBarBehaviorAutomatic;
+  }
+
+  return UIVerticalBarBehaviorAutomatic;
+}
+#endif
 
 #pragma mark - Status Bar Appearance
 

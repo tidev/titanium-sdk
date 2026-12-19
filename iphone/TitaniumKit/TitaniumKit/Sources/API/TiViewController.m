@@ -7,6 +7,9 @@
 
 #import "TiViewController.h"
 #import "TiApp.h"
+#import "TiLayoutQueue.h"
+#import "TiSceneRegistry.h"
+#import "TiUIWindowProxy.h"
 
 @implementation TiViewController
 
@@ -40,8 +43,31 @@
   id object = [_proxy valueForUndefinedKey:@"orientationModes"];
   _supportedOrientations = [TiUtils TiOrientationFlagsFromObject:object];
   if (_supportedOrientations == TiOrientationNone) {
-    _supportedOrientations = [[[TiApp app] controller] getDefaultOrientations];
+    _supportedOrientations = [[[self owningInstance] controller] getDefaultOrientations];
   }
+}
+
+- (TiApp *)owningInstance
+{
+  if (@available(iOS 13.0, *)) {
+    if ([self isViewLoaded]) {
+      UIWindow *window = [self view].window;
+      if (window != nil) {
+        TiApp *app = [[TiSceneRegistry sharedRegistry] appForWindow:window];
+        if (app != nil) {
+          return app;
+        }
+      }
+    }
+    // View not loaded yet — use proxy's owningInstance (via executionContext.host)
+    if (_proxy != nil && [_proxy respondsToSelector:@selector(owningInstance)]) {
+      TiApp *app = [(id)_proxy owningInstance];
+      if (app != nil && [app isKindOfClass:[TiApp class]]) {
+        return app;
+      }
+    }
+  }
+  return [TiApp app];
 }
 
 - (TiViewProxy *)proxy
@@ -58,6 +84,17 @@
 }
 #endif
 
+#ifndef TI_USE_AUTOLAYOUT
+- (void)layoutPendingWindow
+{
+  [TiLayoutQueue layoutProxyIfPending:_proxy];
+  if ([_proxy isKindOfClass:[TiUIWindowProxy class]]) {
+    // Laying out the window moves its safe area view, which gets queued on its own.
+    [TiLayoutQueue layoutProxyIfPending:[(TiUIWindowProxy *)_proxy safeAreaViewProxy]];
+  }
+}
+#endif
+
 - (void)viewDidLayoutSubviews
 {
 #ifdef DEVELOPER
@@ -67,6 +104,19 @@
   if (_proxy != nil && !CGRectEqualToRect([_proxy sandboxBounds], [[self view] bounds])) {
     [_proxy parentSizeWillChange];
   }
+#ifndef TI_USE_AUTOLAYOUT
+  if (_proxy != nil && [self view].window != nil && [_proxy willBeRelaying]) {
+    // The size or the safe area changed during this UIKit layout pass (e.g. a tab that is shown for the first
+    // time only gets its safe area once it is in the window). Waiting for the layout timer would draw one frame
+    // with the old layout, so the content would jump into the safe area afterwards.
+    // Only this window is laid out here, everything else that is queued stays with the layout timer.
+    [self layoutPendingWindow];
+    if ([_proxy willBeRelaying]) {
+      // The safe area changed while the window was laid out, which queues the window once more.
+      [self layoutPendingWindow];
+    }
+  }
+#endif
   [super viewDidLayoutSubviews];
 }
 
@@ -113,7 +163,7 @@
 
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation
 {
-  return [[[TiApp app] controller] lastValidOrientation:_supportedOrientations];
+  return [[[self owningInstance] controller] lastValidOrientation:_supportedOrientations];
 }
 
 - (void)loadView
@@ -126,7 +176,7 @@
   // Always wrap proxy view with a wrapperView.
   // This way proxy always has correct sandbox when laying out
   [_proxy parentWillShow];
-  UIView *wrapperView = [[UIView alloc] initWithFrame:UIApplication.sharedApplication.keyWindow.frame];
+  UIView *wrapperView = [[UIView alloc] initWithFrame:[self owningInstance].window.frame];
   wrapperView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   [wrapperView addSubview:[_proxy view]];
   [wrapperView bringSubviewToFront:[_proxy view]];
@@ -239,6 +289,38 @@
   return NO;
 }
 
+#pragma mark - Vertical Bar Behavior (iPhone Duo)
+
+#if IS_SDK_IOS_27_1
+- (UIVerticalBarBehavior)preferredVerticalBarBehavior
+{
+  if (_proxy != nil && [_proxy conformsToProtocol:@protocol(TiWindowProtocol)] && [_proxy respondsToSelector:@selector(preferredVerticalBarBehavior)]) {
+    return [(id<TiWindowProtocol>)_proxy preferredVerticalBarBehavior] == UIVerticalBarBehaviorDisabled ? UIVerticalBarBehaviorDisabled : UIVerticalBarBehaviorAutomatic;
+  }
+
+  return UIVerticalBarBehaviorAutomatic;
+}
+#endif
+
+- (UIRectEdge)edgesForExtendedLayout
+{
+  UIRectEdge edges = [super edgesForExtendedLayout];
+#if IS_SDK_IOS_27_1
+  // With the vertical tab bar, UIKit insets a window that does not extend under the bottom bars
+  // by the full height of the tab bar, which leaves the window without any height. The vertical
+  // tab bar is at the side of the window, so let the window extend under the bottom edge instead.
+  if (@available(iOS 27.1, *)) {
+    UIViewController *rootController = self.viewIfLoaded.window.rootViewController;
+    if (self.tabBarController != nil
+        && self.traitCollection.verticalBarEdge != UIVerticalBarEdgeUnspecified
+        && rootController.preferredVerticalBarBehavior != UIVerticalBarBehaviorDisabled) {
+      edges |= UIRectEdgeBottom;
+    }
+  }
+#endif
+  return edges;
+}
+
 #pragma mark - Status Bar Appearance
 
 - (BOOL)prefersStatusBarHidden
@@ -256,9 +338,9 @@
     return [(id<TiWindowProtocol>)_proxy preferredStatusBarStyle];
   }
 
-  if ([[[TiApp app] controller] topContainerController] != nil) {
+  if ([[[self owningInstance] controller] topContainerController] != nil) {
     // Prefer the style of the most recent view controller.
-    return [[[[TiApp app] controller] topContainerController] preferredStatusBarStyle];
+    return [[[[self owningInstance] controller] topContainerController] preferredStatusBarStyle];
   }
 
   return UIStatusBarStyleDefault;

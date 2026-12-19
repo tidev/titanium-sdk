@@ -117,7 +117,10 @@
   JSContext *context = [self currentContext];
 
   if (window == rootWindow) {
-    [rootWindow windowWillOpen];
+    if (![rootWindow windowHasOpened]) {
+      // Already done in -rootController if the root window got its first layout early.
+      [rootWindow windowWillOpen];
+    }
     [rootWindow windowDidOpen];
     return [KrollPromise resolved:@[] inContext:context];
   }
@@ -135,7 +138,7 @@
 
   KrollPromise *promise = [[[KrollPromise alloc] initInContext:context] autorelease];
   BOOL animated = args != nil && [args count] > 1 ? [TiUtils boolValue:@"animated" properties:[args objectAtIndex:1] def:YES] : YES;
-  [[[TiApp app] controller] dismissKeyboard];
+  [[[self owningInstance] controller] dismissKeyboard];
   TiThreadPerformOnMainThread(
       ^{
         [self pushOnUIThread:@[ window, [NSNumber numberWithBool:animated], promise ]];
@@ -151,7 +154,7 @@
 
   JSContext *context = [self currentContext];
 
-  if (window == rootWindow && ![[TiApp app] willTerminate]) {
+  if (window == rootWindow && ![[self owningInstance] willTerminate]) {
     DebugLog(@"[ERROR] Can not close the root window of the NavigationWindow. Close the NavigationWindow instead.");
     return [KrollPromise rejectedWithErrorMessage:@"Can not close the root window of the NavigationWindow. Close the NavigationWindow instead." inContext:context];
   }
@@ -233,6 +236,10 @@
       [current windowWillClose];
     }
   }
+  // A collapsed UISplitViewController pushes the navigation controller of its detail pane onto this stack
+  if (![viewController isKindOfClass:[TiViewController class]]) {
+    return;
+  }
   TiWindowProxy *theWindow = (TiWindowProxy *)[(TiViewController *)viewController proxy];
   if ((theWindow != rootWindow) && [theWindow opening]) {
     [theWindow windowWillOpen];
@@ -255,6 +262,9 @@
     }
   }
   RELEASE_TO_NIL(current);
+  if (![viewController isKindOfClass:[TiViewController class]]) {
+    return; // See willShowViewController
+  }
   TiWindowProxy *theWindow = (TiWindowProxy *)[(TiViewController *)viewController proxy];
   current = [theWindow retain];
   [self childOrientationControllerChangedFlags:current];
@@ -282,6 +292,13 @@
     [rootWindow setTab:(TiViewProxy<TiTab> *)self];
     [rootWindow setParentOrientationController:self];
     [rootWindow open:nil];
+    if ([NSThread isMainThread]) {
+      // The open above finishes on the next run loop turn, but the root window is part of the view hierarchy as
+      // soon as the navigation window is shown. Do its first layout now, so no frame is drawn without it.
+      // The remaining open steps (e.g. the open event) still run in their usual order.
+      [rootWindow parentWillShow];
+      [rootWindow windowWillOpen];
+    }
   }
   return [rootWindow hostingController];
 }
@@ -375,6 +392,9 @@
           [navController setViewControllers:[NSArray array]];
 
           for (UIViewController *viewController in currentControllers) {
+            if (![viewController isKindOfClass:[TiViewController class]]) {
+              continue; // See willShowViewController
+            }
             TiWindowProxy *win = (TiWindowProxy *)[(TiViewController *)viewController proxy];
             [win setTab:nil];
             [win setParentOrientationController:nil];
@@ -436,6 +456,18 @@
     }
   }
   return [super homeIndicatorAutoHide];
+}
+
+- (NSInteger)preferredVerticalBarBehavior
+{
+  UIViewController *topVC = [navController topViewController];
+  if ([topVC isKindOfClass:[TiViewController class]]) {
+    TiViewProxy *theProxy = [(TiViewController *)topVC proxy];
+    if ([theProxy conformsToProtocol:@protocol(TiWindowProtocol)] && [theProxy respondsToSelector:@selector(preferredVerticalBarBehavior)]) {
+      return [(id<TiWindowProtocol>)theProxy preferredVerticalBarBehavior];
+    }
+  }
+  return [super preferredVerticalBarBehavior];
 }
 
 - (BOOL)hidesStatusBar

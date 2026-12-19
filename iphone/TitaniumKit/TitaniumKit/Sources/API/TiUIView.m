@@ -21,7 +21,7 @@ void InsetScrollViewForKeyboard(UIScrollView *scrollView, CGFloat keyboardTop, C
 {
   VerboseLog(@"ScrollView:%@, keyboardTop:%f minimumContentHeight:%f", scrollView, keyboardTop, minimumContentHeight);
 
-  CGRect scrollVisibleRect = [scrollView convertRect:[scrollView bounds] toView:[[TiApp app] topMostView]];
+  CGRect scrollVisibleRect = [scrollView convertRect:[scrollView bounds] toView:nil];
   // First, find out how much we have to compensate.
 
   CGFloat obscuredHeight = scrollVisibleRect.origin.y + scrollVisibleRect.size.height - keyboardTop;
@@ -54,7 +54,7 @@ void OffsetScrollViewForRect(UIScrollView *scrollView, CGFloat keyboardTop, CGFl
       scrollView, keyboardTop, minimumContentHeight,
       responderRect.origin.x, responderRect.origin.y, responderRect.size.width, responderRect.size.height);
 
-  CGRect scrollVisibleRect = [scrollView convertRect:[scrollView bounds] toView:[[TiApp app] topMostView]];
+  CGRect scrollVisibleRect = [scrollView convertRect:[scrollView bounds] toView:nil];
   // First, find out how much we have to compensate.
 
   CGFloat obscuredHeight = scrollVisibleRect.origin.y + scrollVisibleRect.size.height - keyboardTop;
@@ -98,7 +98,7 @@ void ModifyScrollViewForKeyboardHeightAndContentHeightWithResponderRect(UIScroll
       scrollView, keyboardTop, minimumContentHeight,
       responderRect.origin.x, responderRect.origin.y, responderRect.size.width, responderRect.size.height);
 
-  CGRect scrollVisibleRect = [scrollView convertRect:[scrollView bounds] toView:[[TiApp app] topMostView]];
+  CGRect scrollVisibleRect = [scrollView convertRect:[scrollView bounds] toView:nil];
   // First, find out how much we have to compensate.
 
   CGFloat obscuredHeight = scrollVisibleRect.origin.y + scrollVisibleRect.size.height - keyboardTop;
@@ -647,11 +647,27 @@ DEFINE_EXCEPTIONS
   _borderLayer.fillColor = (borderColor != nil) ? borderColor : UIColor.clearColor.CGColor;
 }
 
+// The dash pattern of the border as alternating dash and gap lengths in points, nil for a solid border.
+- (NSArray<NSNumber *> *)borderDashPattern
+{
+  id pattern = [proxy valueForUndefinedKey:@"borderDashPattern"];
+  if (![pattern isKindOfClass:[NSArray class]] || [pattern count] == 0) {
+    return nil;
+  }
+  NSMutableArray<NSNumber *> *lengths = [NSMutableArray arrayWithCapacity:[pattern count]];
+  for (id length in pattern) {
+    [lengths addObject:@([self radiusFromObject:length])];
+  }
+  return lengths;
+}
+
 - (CAShapeLayer *)borderLayer
 {
+  // Use a custom layer on top of self.layer if borderRadius or borderWidth has multiple values, or if the border is dashed.
+  // Otherwise use self.layer.
   NSArray *radiusArray = [self cornerArrayFromRadius:[proxy valueForUndefinedKey:@"borderRadius"]];
   NSArray *widthArray = [self borderWidthArrayFromValue:[proxy valueForUndefinedKey:@"borderWidth"]];
-  BOOL needsCustomLayer = (radiusArray.count > 1) || (widthArray.count > 1);
+  BOOL needsCustomLayer = (radiusArray.count > 1) || (widthArray.count > 1) || [self borderDashPattern] != nil;
   BOOL needsFillMode = (widthArray.count > 1);
 
   if (!needsCustomLayer && _borderLayer != self.layer) {
@@ -670,6 +686,7 @@ DEFINE_EXCEPTIONS
     _borderLayer = (CAShapeLayer *)self.layer;
   } else if (needsCustomLayer && (!_borderLayer || _borderLayer == self.layer)) {
     _borderLayer = [[CAShapeLayer alloc] init];
+    _borderLayer.lineDashPattern = [self borderDashPattern];
     [self.layer addSublayer:_borderLayer];
 
     if (needsFillMode) {
@@ -733,7 +750,7 @@ DEFINE_EXCEPTIONS
     layer.fillColor = color.CGColor;
   } else {
     if (shouldRefreshWidth) {
-      layer.lineWidth = MAX(layer.lineWidth * 2, 1 * 2);
+      layer.lineWidth = MAX(layer.lineWidth, 1 * 2);
     }
     layer.strokeColor = color.CGColor;
   }
@@ -767,6 +784,19 @@ DEFINE_EXCEPTIONS
     }
   }
   [self updateViewShadowPath];
+  [self updateClipping];
+}
+
+- (void)setBorderDashPattern_:(id)pattern
+{
+  CAShapeLayer *layer = [self borderLayer];
+  if (layer != self.layer) {
+    layer.lineDashPattern = [self borderDashPattern];
+    // The layer may have just been created outside of a layout pass (e.g. a single border radius
+    // so far), so give it its path and frame right away instead of waiting for checkBounds.
+    layer.path = [self borderBezierPathOfView].CGPath;
+    layer.frame = self.bounds;
+  }
   [self updateClipping];
 }
 
@@ -1307,7 +1337,7 @@ DEFINE_EXCEPTIONS
     if (_shadowLayer.shadowOpacity > 0) {
       // If shadow is visible, disble clipping
       self.clipsToBounds = NO;
-    } else if (self.layer.borderWidth > 0 || self.layer.cornerRadius > 0 || [proxy valueForUndefinedKey:@"borderRadius"]) {
+    } else if (self.layer.borderWidth > 0 || (_borderLayer != nil && _borderLayer != self.layer && _borderLayer.lineWidth > 0) || self.layer.cornerRadius > 0 || [proxy valueForUndefinedKey:@"borderRadius"]) {
       // If borderWidth > 0, or borderRadius > 0 enable clipping
       self.clipsToBounds = YES;
     } else if ([[self proxy] isKindOfClass:[TiViewProxy class]]) {

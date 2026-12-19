@@ -14,6 +14,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Path.Direction;
@@ -41,9 +42,12 @@ public class TiBorderWrapperView extends FrameLayout
 	private float borderTopWidth = 0;
 	private float borderRightWidth = 0;
 	private float borderBottomWidth = 0;
+	private float[] dashIntervals;
 	private int alpha = -1;
 	private Paint paint;
 	private Rect bounds;
+	private final Path outerPath = new Path();
+	private final Path innerPath = new Path();
 	private ViewOutlineProvider viewOutlineProvider;
 	public TiBorderWrapperView(Context context)
 	{
@@ -73,6 +77,7 @@ public class TiBorderWrapperView extends FrameLayout
 		this.borderTopWidth = 0;
 		this.borderRightWidth = 0;
 		this.borderBottomWidth = 0;
+		this.dashIntervals = null;
 		this.alpha = -1;
 
 		for (int i = 0; i < this.radius.length; i++) {
@@ -103,8 +108,41 @@ public class TiBorderWrapperView extends FrameLayout
 			paint.setAlpha(alpha);
 		}
 
-		Path outerPath = new Path();
-		if (hasRadius()) {
+		outerPath.rewind();
+		innerPath.rewind();
+		// A stroke has one width, so a dash pattern only applies if all sides are equal. Otherwise draw a solid border.
+		final boolean hasUniformWidth =
+			(borderTopWidth == borderRightWidth)
+			&& (borderTopWidth == borderBottomWidth)
+			&& (borderTopWidth == borderLeftWidth);
+		if (dashIntervals != null && hasUniformWidth && paddingTop > 0) {
+			// Dashed border: stroke a path centered within the border width instead of filling a ring.
+			final int padding = paddingTop;
+			float inset = padding / 2f;
+			RectF strokeRect =
+				new RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset);
+			final Path strokePath = outerPath;
+			if (hasRadius()) {
+				float[] strokeRadius = new float[this.radius.length];
+				float[] innerRadius = new float[this.radius.length];
+				for (int i = 0; i < this.radius.length; i++) {
+					strokeRadius[i] = Math.max(this.radius[i] - inset, 0);
+					innerRadius[i] = Math.max(this.radius[i] - padding, 0);
+				}
+				strokePath.addRoundRect(strokeRect, strokeRadius, Direction.CW);
+				innerPath.addRoundRect(innerRect, innerRadius, Direction.CW);
+			} else {
+				strokePath.addRect(strokeRect, Direction.CW);
+				innerPath.addRect(innerRect, Direction.CW);
+			}
+			paint.setStyle(Paint.Style.STROKE);
+			paint.setStrokeWidth(padding);
+			paint.setPathEffect(new DashPathEffect(dashIntervals, 0));
+			canvas.drawPath(strokePath, paint);
+			paint.setPathEffect(null);
+			paint.setStyle(Paint.Style.FILL);
+			canvas.clipPath(innerPath);
+		} else if (hasRadius()) {
 			float[] innerRadius = new float[this.radius.length];
 			for (int i = 0; i < this.radius.length; i++) {
 				float adjPadding;
@@ -128,7 +166,7 @@ public class TiBorderWrapperView extends FrameLayout
 				innerRadius[i] = Math.max(0, this.radius[i] - adjPadding);
 			}
 			outerPath.addRoundRect(innerRect, innerRadius, Direction.CCW);
-			Path innerPath = new Path(outerPath);
+			innerPath.set(outerPath);
 
 			// Draw border.
 			outerPath.addRoundRect(outerRect, this.radius, Direction.CW);
@@ -349,6 +387,32 @@ public class TiBorderWrapperView extends FrameLayout
 			this.borderBottomWidth = pixels;
 			this.borderLeftWidth = pixels;
 		}
+	}
+
+	/**
+	 * Sets the dash pattern of the border as alternating dash and gap lengths, or null for a solid border.
+	 * @param obj An array of lengths (numbers or dimension strings).
+	 */
+	public void setDashPattern(Object obj)
+	{
+		this.dashIntervals = null;
+		if (!(obj instanceof Object[]) || ((Object[]) obj).length == 0) {
+			return;
+		}
+
+		// DashPathEffect requires an even number of intervals, so odd patterns are repeated like in CSS.
+		final Object[] lengths = (Object[]) obj;
+		final float[] intervals = new float[(lengths.length % 2 == 0) ? lengths.length : lengths.length * 2];
+		for (int i = 0; i < intervals.length; i++) {
+			final TiDimension dimension =
+				TiConvert.toTiDimension(lengths[i % lengths.length], TiDimension.TYPE_WIDTH);
+			if (dimension != null) {
+				intervals[i] = Math.max((float) dimension.getPixels(this), 0);
+			} else {
+				Log.w(TAG, "Invalid value specified for borderDashPattern[" + i + "].");
+			}
+		}
+		this.dashIntervals = intervals;
 	}
 
 	@Override
