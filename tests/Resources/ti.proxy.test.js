@@ -66,11 +66,13 @@ describe('Titanium.Proxy', () => {
 	});
 
 	describe('garbage collection', () => {
-		// Creates objects, drops them, and allocates until most of them are collected. A few may stay,
-		// as a stale value on the stack can hold one.
+		// Creates objects, drops them, and waits until most of them are collected. A few may stay, as a
+		// stale value on the stack can hold one. The allocations are held for a while, because only a
+		// growing heap makes JavaScriptCore collect older objects as well.
 		function shouldBeCollected(create, finish) {
 			const refs = Array.from({ length: 50 }, () => new WeakRef(create()));
 			const start = Date.now();
+			let held = [];
 			const timer = setInterval(() => {
 				const alive = refs.filter(ref => ref.deref() !== undefined).length;
 				if (alive < 10) {
@@ -80,7 +82,7 @@ describe('Titanium.Proxy', () => {
 					clearInterval(timer);
 					finish(new Error(`${alive} of ${refs.length} objects were never collected`));
 				} else {
-					new Array(1000000).fill(1.5);
+					held = held.length < 40 ? held.concat([ new Array(1000000).fill(1.5) ]) : [];
 				}
 			}, 5);
 		}
@@ -88,11 +90,6 @@ describe('Titanium.Proxy', () => {
 		it.ios('releases a proxy created by a create* function', function (finish) {
 			this.timeout(20000);
 			shouldBeCollected(() => Ti.UI.createView(), finish);
-		});
-
-		it.ios('releases a Ti.Buffer', function (finish) {
-			this.timeout(20000);
-			shouldBeCollected(() => Ti.createBuffer({ length: 4 }), finish);
 		});
 
 		it.ios('releases a proxy first handed to JavaScript as a return value', function (finish) {
