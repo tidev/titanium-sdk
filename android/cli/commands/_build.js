@@ -2886,6 +2886,9 @@ class AndroidBuilder extends Builder {
 	}
 
 	async copyResources() {
+		// The build may miss an edit after this point, so the hot reload server must send it to the app.
+		this.hotReloadServer?.recordBaseline();
+
 		// First walk all the input dirs and gather/categorize the files into buckets
 		const gatheredResults = await this.gatherResources();
 		// JS files that the build copies without a transform, for example the scripts of an HTML file.

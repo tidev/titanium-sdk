@@ -5615,6 +5615,9 @@ class iOSBuilder extends Builder {
 	}
 
 	async copyResources() {
+		// The build may miss an edit after this point, so the hot reload server must send it to the app.
+		this.hotReloadServer?.recordBaseline();
+
 		const gatheredResults = await this.gatherResources();
 		// JS files that the build copies without a transform, for example the scripts of an HTML file.
 		this.hotReloadRawJsFiles = new Set([ ...gatheredResults.resourcesToCopy.keys() ]

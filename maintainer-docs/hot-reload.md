@@ -48,11 +48,12 @@ The native asset loader turns on the override directory only if `_hot_reload_.js
 
 The server starts in the `build.post.compile` hook, before the app starts. It listens on `127.0.0.1`, on port 8325 or the port of the `--hot-reload-port` option.
 
-- It records a hash of each file in `Resources` as the baseline. A file in a platform directory replaces the file of the same name.
+- It records a hash of each file in `Resources` as the baseline, just before the build copies the files. If you edit a file during the build, the app gets it at the first connect. A file in a platform directory replaces the file of the same name.
 - It watches `Resources`. It collects the changes of 150 ms into one patch.
 - It sends only JS and JSON files. The app reads all other files from the app package.
 - It also watches `tiapp.xml`, `i18n`, `platform`, and `modules`. If one of these files or a resource of another type changes, the server logs a warning. The warning tells the user to build the app again, and the app does not restart.
-- For an Alloy project, it also watches `app` and runs `alloy compile`. The compiler writes to `Resources`, and the server sends the result.
+- For an Alloy project, it also watches `app` and runs `alloy compile`. The compiler writes to `Resources`, and the server sends the result. The compiler gets the same options as in the build, for example the theme and the deploy type.
+- It records the files under `app` before the build runs the compiler. If one of them changes during the build, the server compiles it after the build.
 - It does not run the compiler for a file under `app` that needs a build, for example an image or an `i18n` file. It logs the same warning.
 - It applies the JS transform of the build to each changed JS file. If a file has a syntax error, the server sends no patch.
 - It sends a new require index when a JS or JSON file is new or removed. `require()` finds a file only if the index lists it.
@@ -64,6 +65,7 @@ The client connects to the server and sends the token and its manifest. The mani
 - If the token is wrong, the server rejects the app and the client stops.
 - If the manifest does not match, the server tells the client to delete all overrides. Then it sends each difference from the build.
 - For each patch, the client writes the files to the override directory and calls `Ti.App._restart()`.
+- If a patch fails, the client refuses all patches until the server sends one that replaces all overrides. If that patch fails too, the server waits for the next change.
 - If the connection closes, the client connects again after 2 seconds.
 
 ### Override directory

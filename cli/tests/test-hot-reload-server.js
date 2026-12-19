@@ -10,7 +10,7 @@ import fs from 'fs-extra';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { HotReloadServer, FrameParser, encodeFrame, isSafePath, parsePort, DEFAULT_PORT } from '../lib/hot-reload/server.js';
+import { HotReloadServer, FrameParser, alloyCommand, encodeFrame, isSafePath, parsePort, DEFAULT_PORT } from '../lib/hot-reload/server.js';
 
 const PORT = 8399;
 const TOKEN = 'secret';
@@ -323,5 +323,146 @@ describe('hot reload server', function () {
 		await fs.remove(path.join(projectDir, 'Resources', 'app.js'));
 		await waitFor(() => client.patches.length === 2);
 		expect(client.patches[1].removed).to.deep.equal([ 'app.js' ]);
+	});
+
+	describe('changes during the build', function () {
+		let buildServer;
+
+		beforeEach(function () {
+			server.stop();
+		});
+
+		afterEach(function () {
+			buildServer.stop();
+		});
+
+		function create() {
+			buildServer = new HotReloadServer({ projectDir, platform: 'android', token: TOKEN, port: PORT, logger: noopLogger });
+			return buildServer;
+		}
+
+		it('sends a file that changed after the build copied the resources', async function () {
+			create().recordBaseline();
+			await fs.writeFile(path.join(projectDir, 'Resources', 'app.js'), 'edited');
+			await buildServer.start();
+
+			const client = await open(TOKEN, '');
+			await waitFor(() => client.patches.length === 1);
+			expect(client.patches[0]).to.include({ action: 'restart', reset: true });
+			expect(client.patches[0].contents).to.deep.equal({ 'app.js': 'edited' });
+		});
+
+		it('compiles the Alloy sources that changed after the build compiled them', async function () {
+			const file = name => path.join(projectDir, 'app', 'controllers', name);
+			await fs.outputFile(file('index.js'), 'one');
+			await fs.outputFile(file('same.js'), 'one');
+			await fs.outputFile(file('old.js'), 'one');
+			const compiled = [];
+			create().compileAlloy = name => compiled.push(name);
+			buildServer.recordAlloySources();
+			await fs.writeFile(file('index.js'), 'edited');
+			await fs.remove(file('old.js'));
+			buildServer.compileChangedAlloySources();
+			expect(compiled.sort()).to.deep.equal([ file('index.js'), file('old.js') ]);
+		});
+	});
+
+	describe('failed patches', function () {
+		const ack = (client, patch, ok) =>
+			client.socket.write(encodeFrame({ t: 'ack', id: patch.id, ok, error: ok ? undefined : 'disk full' }));
+		const write = (name, content) => fs.writeFile(path.join(projectDir, 'Resources', name), content);
+
+		it('replaces all overrides after a failed patch', async function () {
+			const client = await open(TOKEN, '');
+			await waitFor(() => client.patches.length === 1);
+			await write('app.js', 'two');
+			await waitFor(() => client.patches.length === 2);
+
+			ack(client, client.patches[1], false);
+			await waitFor(() => client.patches.length === 3);
+			expect(client.patches[2]).to.include({ action: 'restart', reset: true });
+			expect(client.patches[2].contents).to.deep.equal({ 'app.js': 'two' });
+
+			// After the full patch succeeds, the app gets single changes again.
+			ack(client, client.patches[2], true);
+			await waitFor(() => ![ ...server.clients ][0].needsReset);
+			await write('app.js', 'three');
+			await waitFor(() => client.patches.length === 4);
+			expect(client.patches[3].reset).to.equal(false);
+		});
+
+		it('waits for the next change when the full patch fails too', async function () {
+			const client = await open(TOKEN, '');
+			await waitFor(() => client.patches.length === 1);
+			await write('app.js', 'two');
+			await waitFor(() => client.patches.length === 2);
+			ack(client, client.patches[1], false);
+			await waitFor(() => client.patches.length === 3);
+
+			ack(client, client.patches[2], false);
+			await new Promise(resolve => setTimeout(resolve, 200));
+			expect(client.patches).to.have.length(3);
+
+			await fs.writeFile(path.join(projectDir, 'Resources', 'android', 'ui', 'win.js'), 'changed');
+			await waitFor(() => client.patches.length === 4);
+			expect(client.patches[3].reset).to.equal(true);
+			expect(client.patches[3].contents).to.deep.equal({ 'app.js': 'two', 'ui/win.js': 'changed' });
+		});
+	});
+
+	describe('Alloy compiler', function () {
+		it('starts "alloy.cmd" through the shell on Windows', function () {
+			const result = alloyCommand([ 'compile', 'C:\\my app\\app' ], 'win32', '');
+			expect(result.command).to.equal('cmd');
+			expect(result.args).to.deep.equal([ '/d', '/s', '/c', '"alloy.cmd "compile" "C:\\my app\\app""' ]);
+			expect(result.options).to.deep.equal({ windowsVerbatimArguments: true });
+		});
+
+		it('starts Alloy directly on other platforms and with ALLOY_PATH', function () {
+			expect(alloyCommand([ 'compile' ], 'linux', '')).to.deep.equal({ command: 'alloy', args: [ 'compile' ], options: {} });
+			expect(alloyCommand([ 'compile' ], 'win32', 'C:\\alloy')).to.deep.equal({
+				command: process.execPath, args: [ 'C:\\alloy', 'compile' ], options: {}
+			});
+		});
+
+		it('passes the options of the build to the compiler', async function () {
+			const script = path.join(projectDir, 'alloy-stub.cjs');
+			const output = path.join(projectDir, 'args.json');
+			await fs.writeFile(script, `require('fs').writeFileSync(${JSON.stringify(output)}, JSON.stringify(process.argv.slice(2)));`);
+			const alloyPath = process.env.ALLOY_PATH;
+			process.env.ALLOY_PATH = script;
+			try {
+				server.alloyConfig = { deploytype: 'test', target: 'device', theme: undefined };
+				await fs.ensureDir(path.join(projectDir, 'app', 'assets', 'android'));
+				server.compileAlloy(path.join(projectDir, 'app', 'controllers', 'index.js'));
+				await waitFor(() => !server.alloyRunning);
+			} finally {
+				if (alloyPath === undefined) {
+					delete process.env.ALLOY_PATH;
+				} else {
+					process.env.ALLOY_PATH = alloyPath;
+				}
+			}
+			const args = await fs.readJson(output);
+			expect(args[args.indexOf('--config') + 1])
+				.to.equal('deploytype=test,target=device,platform=android,file=app/controllers/index.js');
+		});
+
+		it('compiles one file only if "app" has a directory for the platform', async function () {
+			expect(server.canCompileSingleFile()).to.equal(false);
+			await fs.ensureDir(path.join(projectDir, 'app', 'lib', 'iphone'));
+			expect(server.canCompileSingleFile()).to.equal(false);
+			server.platform = 'ios';
+			expect(server.canCompileSingleFile()).to.equal(true);
+		});
+
+		it('keeps running when the compiler cannot start', function () {
+			const errors = [];
+			server.logger = { ...noopLogger, error: message => errors.push(message) };
+			server.projectDir = `${projectDir}\0`; // spawn() throws for a null byte
+			server.compileAlloy(null);
+			expect(server.alloyRunning).to.equal(false);
+			expect(errors[0]).to.include('Alloy compile failed');
+		});
 	});
 });

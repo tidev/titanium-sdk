@@ -33,6 +33,7 @@ let pending = Ti.createBuffer({ length: 0 });
 let reconnectTimer = null;
 let restarting = false;
 let rejected = false;
+let failed = false; // true after a failed patch, until a patch with a reset succeeds
 
 function readManifest() {
 	try {
@@ -143,16 +144,24 @@ function applyPatch(patch, data, offset) {
 	}
 
 	ensureParentDirectory(manifestFile);
-	manifestFile.write(patch.manifest);
+	if (!manifestFile.write(patch.manifest)) {
+		throw new Error('Cannot write the manifest');
+	}
 }
 
 function onPatch(patch, data, offset) {
 	const count = patch.files.length + patch.removed.length;
 	try {
+		if (failed && !patch.reset) {
+			// The files are in an unknown state. This patch would hide that with a valid manifest.
+			throw new Error('An earlier patch failed, a full patch is necessary');
+		}
 		if (count > 0 || patch.reset || patch.index !== undefined) {
 			applyPatch(patch, data, offset);
 		}
+		failed = false;
 	} catch (err) {
+		failed = true;
 		Ti.API.error(`${TAG} ${err.message}`);
 		send({ t: 'ack', id: patch.id, ok: false, error: err.message });
 		return;

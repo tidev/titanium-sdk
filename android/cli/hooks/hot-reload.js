@@ -15,11 +15,39 @@ import { HotReloadServer } from '../../../cli/lib/hot-reload/server.js';
 export const cliVersion = '>=3.2';
 
 export function init(logger, config, cli) {
+	cli.on('build.pre.compile', {
+		// Runs before the hook of the Alloy plugin, which has the default priority of 1000.
+		priority: 500,
+		post: function (builder, finished) {
+			if (builder.hotReload && !builder.buildOnly) {
+				builder.hotReloadServer = new HotReloadServer({
+					projectDir: builder.projectDir,
+					platform: 'android',
+					// The same options as in the build hook of Alloy.
+					alloyConfig: {
+						version: '0',
+						simtype: 'none',
+						devicefamily: 'none',
+						deploytype: builder.deployType,
+						target: builder.target,
+						theme: cli.argv.theme
+					},
+					token: builder.hotReload.token,
+					port: builder.hotReload.port,
+					logger
+				});
+				builder.hotReloadServer.recordAlloySources();
+			}
+			finished();
+		}
+	});
+
 	cli.on('build.post.compile', {
 		// Runs before the hook in "run.js" that installs and starts the app.
 		priority: 9000,
 		post: function (builder, finished) {
-			if (!builder.hotReload || builder.buildOnly) {
+			const server = builder.hotReloadServer;
+			if (!server) {
 				return finished();
 			}
 
@@ -44,15 +72,8 @@ export function init(logger, config, cli) {
 				logger.warn(`[HotReload] Cannot read the require index, require() will not find new files: ${err.message}`);
 			}
 
-			const server = new HotReloadServer({
-				projectDir: builder.projectDir,
-				platform: 'android',
-				token: builder.hotReload.token,
-				port: builder.hotReload.port,
-				transform,
-				baseIndex,
-				logger
-			});
+			server.transform = transform;
+			server.baseIndex = baseIndex;
 
 			server.start().then(() => {
 				process.on('exit', () => server.stop());

@@ -149,6 +149,26 @@ export class FrameParser {
 	}
 }
 
+/**
+ * Builds the command that starts the Alloy CLI.
+ * @param {string[]} args arguments for the Alloy CLI
+ * @param {string} [platform] value of `process.platform`
+ * @param {string} [alloyPath] path of the Alloy script, from the "ALLOY_PATH" environment variable
+ * @returns {{command: string, args: string[], options: object}} arguments for spawn()
+ */
+export function alloyCommand(args, platform = process.platform, alloyPath = process.env.ALLOY_PATH) {
+	if (alloyPath) {
+		return { command: process.execPath, args: [ alloyPath, ...args ], options: {} };
+	}
+	if (platform === 'win32') {
+		// Node.js refuses to start a ".cmd" file without a shell. Quote each argument, but not "alloy.cmd",
+		// because a quoted name without a path breaks "%~dp0" in the npm script.
+		const line = [ 'alloy.cmd', ...args.map(arg => `"${arg}"`) ].join(' ');
+		return { command: 'cmd', args: [ '/d', '/s', '/c', `"${line}"` ], options: { windowsVerbatimArguments: true } };
+	}
+	return { command: 'alloy', args, options: {} };
+}
+
 export class HotReloadServer {
 	/**
 	 * @param {object} options options
@@ -156,6 +176,8 @@ export class HotReloadServer {
 	 * @param {string} options.platform name of the platform for the Alloy compiler, for example "android"
 	 * @param {string[]} [options.platformDirs] platform directories in "Resources", the last one wins.
 	 *   The default is the platform name. iOS uses "iphone" and "ios".
+	 * @param {object} [options.alloyConfig] more options for the Alloy compiler, for example "deploytype".
+	 *   They must match the options of the build, because they change the compiled code.
 	 * @param {string} options.token secret that the build wrote into the app
 	 * @param {number} [options.port] TCP port
 	 * @param {string} [options.host] address to listen on
@@ -170,6 +192,7 @@ export class HotReloadServer {
 		this.projectDir = options.projectDir;
 		this.platform = options.platform;
 		this.platformDirs = options.platformDirs || [ options.platform ];
+		this.alloyConfig = options.alloyConfig || {};
 		this.token = options.token;
 		this.port = options.port || DEFAULT_PORT;
 		this.host = options.host || '127.0.0.1';
@@ -185,6 +208,8 @@ export class HotReloadServer {
 		this.baseline = new Map(); // runtime path -> hash, the state that the build put into the app
 		this.current = new Map(); // runtime path -> { file, hash, size }
 		this.rebuildFiles = new Map(); // project path -> signature, the files that hot reload cannot update
+		this.alloySources = null; // path under "app" -> hash, the state that the build compiled
+		this.recorded = false; // true after recordBaseline()
 		this.changedAlloyRebuildFiles = new Set(); // changed files under "app" that hot reload cannot update
 		this.manifest = '';
 		this.clients = new Set();
@@ -196,11 +221,18 @@ export class HotReloadServer {
 	}
 
 	/**
-	 * Records the baseline, opens the port and starts the watchers.
-	 * Call this after the build, because the baseline must match the files in the app.
-	 * @returns {Promise<void>}
+	 * Records the files under "app". Call this before the build runs the Alloy compiler.
+	 * start() compiles the project again if one of these files changed during the build.
 	 */
-	async start() {
+	recordAlloySources() {
+		this.alloySources = this.isAlloy ? this.scanAlloySources() : null;
+	}
+
+	/**
+	 * Records the files that the build puts into the app. Call this just before the build copies them.
+	 * An edit after this call counts as a change, so the app gets it when it connects.
+	 */
+	recordBaseline() {
 		const resources = this.scan();
 		this.rebuildFiles = this.scanRebuildFiles(resources);
 		this.current = this.reloadable(resources);
@@ -209,6 +241,18 @@ export class HotReloadServer {
 			this.baseline.set(key, entry.hash);
 		}
 		this.manifest = this.computeManifest(this.current);
+		this.recorded = true;
+	}
+
+	/**
+	 * Opens the port, starts the watchers, and picks up the changes that the user made during the build.
+	 * Without an earlier call of recordBaseline(), the current files are the baseline.
+	 * @returns {Promise<void>}
+	 */
+	async start() {
+		if (!this.recorded) {
+			this.recordBaseline();
+		}
 
 		this.server = net.createServer(socket => this.onConnection(socket));
 		await new Promise((resolve, reject) => {
@@ -230,6 +274,58 @@ export class HotReloadServer {
 			this.watch(this.alloyDir, file => this.onAlloyChange(file));
 		}
 		this.logger.info(`[HotReload] Server listens on ${this.host}:${this.port}`);
+
+		// The watchers are on, so no change can get lost between the build and this comparison.
+		this.flush();
+		this.compileChangedAlloySources();
+	}
+
+	/**
+	 * Handles the files under "app" that changed after recordAlloySources().
+	 */
+	compileChangedAlloySources() {
+		if (!this.alloySources) {
+			return;
+		}
+		const previous = this.alloySources;
+		const next = this.scanAlloySources();
+		this.alloySources = null;
+		for (const key of new Set([ ...previous.keys(), ...next.keys() ])) {
+			if (previous.get(key) !== next.get(key)) {
+				this.onAlloyChange(path.join(this.alloyDir, key));
+			}
+		}
+	}
+
+	/**
+	 * @returns {Map<string, string>} path relative to "app" -> hash
+	 */
+	scanAlloySources() {
+		const result = new Map();
+		const walk = (dir, relative) => {
+			let entries;
+			try {
+				entries = fs.readdirSync(dir, { withFileTypes: true });
+			} catch {
+				return;
+			}
+			for (const entry of entries) {
+				// Ignore the same files as watch().
+				if (entry.name.startsWith('.') || entry.name.endsWith('~')) {
+					continue;
+				}
+				const file = path.join(dir, entry.name);
+				const key = relative ? `${relative}/${entry.name}` : entry.name;
+				if (entry.isDirectory()) {
+					walk(file, key);
+				} else if (entry.isFile()) {
+					const info = this.hashFile(file);
+					info && result.set(key, info.hash);
+				}
+			}
+		};
+		walk(this.alloyDir, '');
+		return result;
 	}
 
 	/**
@@ -506,7 +602,9 @@ export class HotReloadServer {
 		}
 		this.sentIndex = index;
 		for (const client of this.clients) {
-			if (client.ready) {
+			if (client.needsReset) {
+				this.sendFullState(client, 'restart');
+			} else if (client.ready) {
 				client.socket.write(frame);
 			}
 		}
@@ -557,7 +655,7 @@ export class HotReloadServer {
 	}
 
 	onConnection(socket) {
-		const client = { socket, ready: false, parser: new FrameParser() };
+		const client = { socket, ready: false, needsReset: false, resetId: 0, parser: new FrameParser() };
 		socket.setNoDelay(true);
 		socket.on('data', chunk => {
 			let frames;
@@ -596,9 +694,35 @@ export class HotReloadServer {
 			return;
 		}
 
-		if (message.t === 'ack' && !message.ok) {
-			this.logger.error(`[HotReload] App failed to apply patch ${message.id}: ${message.error}`);
+		if (message.t === 'ack') {
+			this.onAck(client, message);
 		}
+	}
+
+	/**
+	 * Handles the answer to a patch. After a failed patch, the files in the app are in an unknown state,
+	 * so the app needs a patch that replaces all overrides.
+	 * @param {object} client the connection
+	 * @param {object} message the ack message
+	 */
+	onAck(client, message) {
+		if (message.ok) {
+			if (message.id === client.resetId) {
+				client.needsReset = false;
+			}
+			return;
+		}
+		this.logger.error(`[HotReload] App failed to apply patch ${message.id}: ${message.error}`);
+		if (message.id < client.resetId) {
+			// A full patch is on its way already.
+			return;
+		}
+		client.needsReset = true;
+		if (message.id === client.resetId) {
+			// The full patch failed too. Wait for the next change, because an instant retry can loop forever.
+			return;
+		}
+		this.sendFullState(client, 'restart');
 	}
 
 	/**
@@ -614,7 +738,16 @@ export class HotReloadServer {
 			return;
 		}
 
-		// The app holds an unknown state. Send every difference from the build, and replace all overrides.
+		// An app without overrides that matches the build needs no restart.
+		this.sendFullState(client, manifest ? 'restart' : 'none');
+	}
+
+	/**
+	 * Sends every difference from the build, and replaces all overrides of the app.
+	 * @param {object} client the connection
+	 * @param {string} emptyAction what the app does when no file differs from the build
+	 */
+	sendFullState(client, emptyAction) {
 		const changed = [];
 		const removed = [];
 		for (const [ key, entry ] of this.current) {
@@ -627,11 +760,13 @@ export class HotReloadServer {
 				removed.push(key);
 			}
 		}
-		// An app without overrides that matches the build needs no restart.
-		const action = (!manifest && !changed.length && !removed.length) ? 'none' : 'restart';
+		const action = changed.length || removed.length ? 'restart' : emptyAction;
 		// The reset deletes the index override of the app, so send the index only when one is necessary.
 		const frame = this.buildPatch(changed, removed, true, action, this.computeIndex(this.current) || undefined);
-		frame && client.socket.write(frame);
+		if (frame) {
+			client.resetId = this.nextPatchId - 1;
+			client.socket.write(frame);
+		}
 	}
 
 	/**
@@ -659,6 +794,17 @@ export class HotReloadServer {
 	}
 
 	/**
+	 * Before each compile, Alloy deletes the platform directory in "Resources" when "app" has no directory
+	 * for the platform. A compile of one file does not write "app.js" and the Alloy library files again,
+	 * so the app would lose them. Such a project needs a full compile.
+	 * @returns {boolean}
+	 */
+	canCompileSingleFile() {
+		const platformDir = this.platform === 'ios' ? 'iphone' : this.platform;
+		return [ 'assets', 'lib', 'vendor' ].some(dir => fs.existsSync(path.join(this.alloyDir, dir, platformDir)));
+	}
+
+	/**
 	 * Runs the Alloy compiler. The compiler writes to "Resources", and flush() sends the result.
 	 * @param {string|null} file the changed file under "app"
 	 */
@@ -669,26 +815,20 @@ export class HotReloadServer {
 		}
 		this.alloyRunning = true;
 
-		let config = `platform=${this.platform}`;
+		let config = Object.entries({ ...this.alloyConfig, platform: this.platform })
+			.filter(([ , value ]) => value !== undefined && value !== null && value !== '')
+			.map(([ key, value ]) => `${key}=${value}`)
+			.join(',');
 		if (file) {
 			const relative = path.relative(this.projectDir, file).replace(/\\/g, '/');
-			if (!relative.startsWith('app/themes/') && !ALLOY_FULL_COMPILE_FILES.includes(relative)) {
+			if (this.canCompileSingleFile() && !relative.startsWith('app/themes/') && !ALLOY_FULL_COMPILE_FILES.includes(relative)) {
 				config += `,file=${relative}`;
 			}
 		}
 
-		let command = process.platform === 'win32' ? 'alloy.cmd' : 'alloy';
-		let args = [ 'compile', this.alloyDir, '--no-colors', '--config', config ];
-		if (process.env.ALLOY_PATH) {
-			args.unshift(process.env.ALLOY_PATH);
-			command = process.execPath;
-		}
-
+		const { command, args, options } = alloyCommand([ 'compile', this.alloyDir, '--no-colors', '--config', config ]);
 		const started = Date.now();
 		let output = '';
-		const child = spawn(command, args, { cwd: this.projectDir });
-		child.stdout.on('data', data => output += data);
-		child.stderr.on('data', data => output += data);
 		const done = (code, err) => {
 			if (!this.alloyRunning) {
 				return;
@@ -710,6 +850,16 @@ export class HotReloadServer {
 				this.flush();
 			}
 		};
+		let child;
+		try {
+			child = spawn(command, args, { ...options, cwd: this.projectDir });
+		} catch (err) {
+			// spawn() throws for some errors. Do not stop the server for them.
+			done(1, err);
+			return;
+		}
+		child.stdout.on('data', data => output += data);
+		child.stderr.on('data', data => output += data);
 		child.on('error', err => done(1, err));
 		child.on('close', code => done(code));
 	}
