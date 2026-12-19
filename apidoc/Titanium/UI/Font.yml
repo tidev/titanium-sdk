@@ -59,6 +59,19 @@ properties:
           * On Android, the generic names "sans-serif," "serif," and "monospace" (or "monospaced")
             are mapped to system fonts. On iOS, only "monospace" is supported.
 
+          * On iOS, use the system font families below with `fontWeight` and
+            `fontStyle`. UIKit selects an available face when a requested weight
+            is unavailable.
+
+        | `fontFamily` | System design | Available weights | Styles |
+        | --- | --- | --- | --- |
+        | Omit or `'SFPro'` | SF Pro | Ultralight, Thin, Light, Regular, Medium, Semibold, Bold, Heavy, Black | Upright and native italic at standard width |
+        | `'SFProRounded'` | SF Pro Rounded | Ultralight, Thin, Light, Regular, Medium, Semibold, Bold, Heavy, Black | Upright |
+        | `'SFMono'` | SF Mono | Light, Regular, Medium, Semibold, Bold, Heavy | Upright and native italic |
+        | `'NewYork'` | New York | Regular, Medium, Semibold, Bold, Heavy, Black | Upright and native italic |
+
+        The `fontWidth` and `fontMonospacedDigits` options apply to SF Pro.
+
     type: String
     default: Uses the default system font.
   - name: fontSize
@@ -89,12 +102,30 @@ properties:
     description: |
         On iOS, the system font supports `ultralight`, `thin`, `light`, `regular`,
         `medium`, `semibold`, `bold`, `heavy`, and `black`. Omit `fontFamily` to
-        use the system font. All nine system weights support `fontStyle: "italic"` on iOS.
+        use the system font. At standard width, all nine weights support native italic.
         On iOS, `normal` is an alias for `regular`.
 
         On Android, use `normal` or `bold`.
     type: String
     default: normal
+  - name: fontWidth
+    summary: Width of the iOS SF Pro system font.
+    description: |
+        Supports `compressed`, `condensed`, `standard`, and `expanded`. Nonstandard
+        widths remain upright when UIKit cannot provide a native italic face at the selected
+        width and weight. This option applies to the default system design only.
+    type: String
+    platforms: [iphone, ipad, macos]
+    default: standard
+    since: "14.1.0"
+  - name: fontMonospacedDigits
+    summary: Gives digits equal advances in the standard-width iOS SF Pro system font.
+    description: |
+        Letters retain proportional spacing. A nonstandard `fontWidth` takes precedence.
+    type: Boolean
+    platforms: [iphone, ipad, macos]
+    default: false
+    since: "14.1.0"
   - name: fontStyle
     summary: Font style. Valid values are "italic" or "normal".
     type: String
