@@ -1397,6 +1397,9 @@ properties:
         Lengths use the same unit as [borderWidth](Titanium.UI.View.borderWidth). For example, `[4, 2]` draws
         dashes of 4 units separated by gaps of 2 units, and `[2, 4]` together with a `borderWidth` of `2`
         draws square dots. Set it to `null` or an empty array for a solid border.
+
+        To draw a dashed border, set `borderWidth` to a single value. If the sides have different widths,
+        the border is solid.
     type: Array<Number>
     since: "14.0.0"
 
@@ -1418,7 +1421,7 @@ properties:
         If [borderColor](Titanium.UI.View.borderColor) is set without [borderWidth](Titanium.UI.View.borderWidth), this value
         will be changed to 1 of the unit declared as 'ti.ui.defaultunit' in tiapp.xml descriptor.
 
-        Since Titanium 14.0.0:
+        Since Titanium 14.1.0:
         Width for each side can be specified as a whitespace separated string or an array, following the CSS
         `border-width` convention:
 
