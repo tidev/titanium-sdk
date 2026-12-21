@@ -292,12 +292,18 @@
 
 - (CGFloat)contentWidthForWidth:(CGFloat)suggestedWidth
 {
-  return [[self segmentedControl] sizeThatFits:CGSizeZero].width;
+  // On iOS 26+, sizeThatFits: can return the full available width until the segmented control has laid out its
+  // segments, so the bar was laid out at its parent's full width. Lay it out first so the first answer is the right one
+  UISegmentedControl *control = [self segmentedControl];
+  [control layoutIfNeeded];
+  return [control sizeThatFits:CGSizeZero].width;
 }
 
 - (CGFloat)contentHeightForWidth:(CGFloat)width
 {
-  return [[self segmentedControl] sizeThatFits:CGSizeZero].height;
+  UISegmentedControl *control = [self segmentedControl];
+  [control layoutIfNeeded];
+  return [control sizeThatFits:CGSizeZero].height;
 }
 
 @end
