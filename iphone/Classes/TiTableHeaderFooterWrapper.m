@@ -146,6 +146,9 @@ static NSArray<NSString *> *TiTableHeaderFooterBackgroundKeyPaths(void)
   // A table header or footer view is laid out in a box as tall as the table,
   // as it was without the wrapper.
   CGFloat height = ofSection ? size.height : MAX(size.height, self.superview.bounds.size.height);
+  // Autoresizing can change the view along with contentView, so read its
+  // size before that.
+  CGSize sizeBeforeLayout = contentView.subviews.firstObject.bounds.size;
   contentView.frame = CGRectMake(insets.left, 0, width, height);
   [self updateBackground];
 
@@ -159,7 +162,7 @@ static NSArray<NSString *> *TiTableHeaderFooterBackgroundKeyPaths(void)
     }
     TiViewProxy *proxy = (TiViewProxy *)[(TiUIView *)view proxy];
     if (ofSection) {
-      if (!CGSizeEqualToSize(oldSize, view.bounds.size)) {
+      if (!CGSizeEqualToSize(sizeBeforeLayout, view.bounds.size)) {
         // The table has measured the view at this size already.
         [proxy layoutChildren:NO];
       }
