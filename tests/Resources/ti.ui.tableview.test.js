@@ -1869,6 +1869,56 @@ describe('Titanium.UI.TableView', function () {
 		});
 	});
 
+	it.ios('TableViewSection headerView/footerView with SIZE height fits its content', finish => {
+		win = Ti.UI.createWindow({ backgroundColor: 'gray' });
+
+		function createSectionView() {
+			const view = Ti.UI.createView({ width: Ti.UI.FILL, height: Ti.UI.SIZE });
+			view.add(Ti.UI.createLabel({
+				text: 'A text that needs several lines. '.repeat(10),
+				top: 2,
+				width: Ti.UI.FILL,
+				height: Ti.UI.SIZE,
+				font: { fontSize: 12 }
+			}));
+			return view;
+		}
+
+		const headerView = createSectionView();
+		const footerView = createSectionView();
+		const tableView = Ti.UI.createTableView({
+			data: [
+				Ti.UI.createTableViewSection({
+					headerView,
+					footerView,
+					rows: [ Ti.UI.createTableViewRow({ title: 'ROW' }) ]
+				})
+			]
+		});
+
+		win.addEventListener('open', () => {
+			// Section views fire no event once the table has laid them out.
+			const timer = setInterval(() => {
+				if (!headerView.size.height || !footerView.size.height) {
+					return;
+				}
+				clearInterval(timer);
+				try {
+					for (const view of [ headerView, footerView ]) {
+						should(view.size.height).be.above(40);
+						should(view.size.height).be.approximately(view.children[0].size.height + 2, 1);
+					}
+					finish();
+				} catch (err) {
+					finish(err);
+				}
+			}, 50);
+		});
+
+		win.add(tableView);
+		win.open();
+	});
+
 	// FIXME: For an unknown reason, this test causes an 'signal error code: 11' exception on iOS
 	// shortly after running successfully.
 	it.iosBroken('TableView headerView & footerView', function () {
