@@ -2763,14 +2763,13 @@
 }
 
 // Section header and footer views sit between the left and right safe area,
-// like row content, so they are measured at that width.
+// like row content, so they are measured at that width. The inset-grouped style
+// keeps them inside the layout margins, which include the safe area.
 - (CGSize)sectionViewSize
 {
   CGSize size = tableview.bounds.size;
-  if (tableview.style != UITableViewStyleInsetGrouped) {
-    UIEdgeInsets insets = [self sideSafeAreaInsets];
-    size.width = MAX(0, size.width - insets.left - insets.right);
-  }
+  UIEdgeInsets insets = (tableview.style == UITableViewStyleInsetGrouped) ? tableview.layoutMargins : [self sideSafeAreaInsets];
+  size.width = MAX(0, size.width - insets.left - insets.right);
   return size;
 }
 
