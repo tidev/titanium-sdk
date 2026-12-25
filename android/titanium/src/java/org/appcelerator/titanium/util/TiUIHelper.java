@@ -415,9 +415,12 @@ public class TiUIHelper
 					loadedTf = loadTypeface(context, fontFamily);
 				}
 				if (loadedTf == null) {
+					loadedTf = loadSystemTypeface(fontFamily);
+				}
+				if (loadedTf == null) {
 					Log.w(TAG,
 						  "Unsupported font: '" + fontFamily
-							  + "' supported fonts are 'monospace', 'serif', 'sans-serif'.",
+							  + "' supported fonts are 'monospace', 'serif', 'sans-serif', 'sans-serif-<weight>'.",
 						  Log.DEBUG_MODE);
 				} else {
 					tf = loadedTf;
@@ -456,6 +459,36 @@ public class TiUIHelper
 		}
 
 		return null;
+	}
+
+	/**
+	 * Loads a weight of the system's sans-serif font, such as "sans-serif-medium".
+	 * @param fontFamily The font family name. Can be null.
+	 * @return Returns the typeface. Returns null if the name does not select a system font weight.
+	 */
+	private static Typeface loadSystemTypeface(String fontFamily)
+	{
+		if (fontFamily == null) {
+			return null;
+		}
+
+		// Android has no family name for semibold and bold.
+		switch (fontFamily) {
+			case "sans-serif-semibold":
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+					return Typeface.create(Typeface.SANS_SERIF, 600, false);
+				}
+				return Typeface.create("sans-serif-medium", Typeface.NORMAL);
+			case "sans-serif-bold":
+				return Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
+			case "sans-serif-thin":
+			case "sans-serif-light":
+			case "sans-serif-medium":
+			case "sans-serif-black":
+				return Typeface.create(fontFamily, Typeface.NORMAL);
+			default:
+				return null;
+		}
 	}
 
 	public static String getDefaultFontSize(Context context)
