@@ -584,11 +584,16 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 }
 
 // Section header and footer views sit between the left and right safe area
-// too, so they are measured at that width.
+// too, so they are measured at that width. The inset-grouped style keeps them
+// inside the layout margins, which include the safe area.
 - (CGSize)sectionViewSize:(UITableView *)tableView
 {
   CGSize size = tableView.bounds.size;
-  size.width = MAX(0, size.width - [self rowSafeAreaWidth:tableView]);
+  CGFloat insetWidth = [self rowSafeAreaWidth:tableView];
+  if (tableView.style == UITableViewStyleInsetGrouped) {
+    insetWidth = tableView.layoutMargins.left + tableView.layoutMargins.right;
+  }
+  size.width = MAX(0, size.width - insetWidth);
   return size;
 }
 
