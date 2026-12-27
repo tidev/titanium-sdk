@@ -13,6 +13,7 @@
 #import "TiUIListSectionProxy.h"
 #import "TiUISearchBarProxy.h"
 #import <TitaniumKit/TiApp.h>
+#import <TitaniumKit/TiBlob.h>
 #import <TitaniumKit/TiRootViewController.h>
 #import <TitaniumKit/TiWindowProxy.h>
 #ifdef USE_TI_UIREFRESHCONTROL
@@ -1400,9 +1401,16 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
       action.backgroundColor = color.color;
     }
 
-    if (image != nil) {
+    if ([image isKindOfClass:[TiBlob class]]) {
+      action.image = [(TiBlob *)image image];
+    } else if (image != nil) {
       NSURL *url = [TiUtils toURL:image proxy:(TiProxy *)self.proxy];
       action.image = [[ImageLoader sharedLoader] loadImmediateImage:url];
+    }
+
+    NSString *accessibilityLabel = [TiUtils stringValue:@"accessibilityLabel" properties:prop];
+    if (accessibilityLabel != nil) {
+      action.accessibilityLabel = accessibilityLabel;
     }
 
     [nativeEditActions addObject:action];
