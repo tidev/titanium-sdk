@@ -390,15 +390,24 @@ public class TiImageView extends ViewGroup
 	protected void onLayout(boolean changed, int left, int top, int right, int bottom)
 	{
 		computeBaseMatrix();
+		updateImageMatrix();
+		this.imageView.layout(0, 0, right - left, bottom - top);
+
+		TiViewProxy viewProxy = (proxy == null ? null : proxy.get());
+		TiUIHelper.firePostLayoutEvent(viewProxy);
+	}
+
+	/**
+	 * Applies the base matrix and the zoom matrix to the image. This needs no layout pass:
+	 * the image view redraws itself when its matrix changes.
+	 */
+	private void updateImageMatrix()
+	{
 		Matrix newMatrix = new Matrix(this.baseMatrix);
 		if (this.zoomHandler != null) {
 			newMatrix.postConcat(this.zoomHandler.getMatrix());
 		}
 		this.imageView.setImageMatrix(newMatrix);
-		this.imageView.layout(0, 0, right - left, bottom - top);
-
-		TiViewProxy viewProxy = (proxy == null ? null : proxy.get());
-		TiUIHelper.firePostLayoutEvent(viewProxy);
 	}
 
 	public void setColorFilter(ColorFilter filter)
@@ -509,9 +518,6 @@ public class TiImageView extends ViewGroup
 		/** Value animator for smooth transitions */
 		private ValueAnimator scaleAnimator;
 
-		/** Flag to prevent scroll after pinch ends */
-		private boolean justEndedPinch = false;
-
 		public ZoomHandler(@NonNull TiImageView tiImageView)
 		{
 			this.tiImageView = tiImageView;
@@ -529,12 +535,10 @@ public class TiImageView extends ViewGroup
 
 		public boolean onTouchEvent(MotionEvent event)
 		{
-			// Reset post-pinch flag on fresh touch down or when all pointers are lifted
-			if (event.getActionMasked() == MotionEvent.ACTION_DOWN
-				|| event.getActionMasked() == MotionEvent.ACTION_UP
-				|| event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-				justEndedPinch = false;
-			}
+			// The gesture detector must see every event, also those of a second pointer. It moves its scroll
+			// position when a pointer goes down or up. Without these events, a pan that goes on with the other
+			// finger jumps by the distance between the fingers. onScroll() ignores events with more than one pointer.
+			boolean gestureHandled = this.gestureDetector.onTouchEvent(event);
 
 			// If a pinch gesture is already in progress, only handle scale events
 			if (this.scaleGestureDetector.isInProgress()) {
@@ -547,7 +551,7 @@ public class TiImageView extends ViewGroup
 				return scaleHandled;
 			}
 			// Single pointer: process both detectors as usual
-			return this.gestureDetector.onTouchEvent(event) || this.scaleGestureDetector.onTouchEvent(event);
+			return gestureHandled || this.scaleGestureDetector.onTouchEvent(event);
 		}
 
 		@Override
@@ -615,7 +619,7 @@ public class TiImageView extends ViewGroup
 					// Update current scale
 					currentScale = newScale;
 
-					tiImageView.requestLayout();
+					tiImageView.updateImageMatrix();
 				}
 			});
 			scaleAnimator.start();
@@ -625,8 +629,9 @@ public class TiImageView extends ViewGroup
 		@Override
 		public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy)
 		{
-			// Only allow scrolls if image is zoomed, we're not pinch-zooming, AND we didn't just end a pinch
-			if (this.scaleGestureDetector.isInProgress() || currentScale <= 1.0f || justEndedPinch) {
+			// Only allow scrolls with one pointer, if image is zoomed, and if we're not pinch-zooming.
+			// A finger that stays down after a pinch pans on from where it is.
+			if (e2.getPointerCount() > 1 || this.scaleGestureDetector.isInProgress() || currentScale <= 1.0f) {
 				return false;
 			}
 
@@ -649,9 +654,6 @@ public class TiImageView extends ViewGroup
 			// Calculate the new scale with limits.
 			float scaleFactor = detector.getScaleFactor();
 
-			// Limit the scale factor for smoother zooming.
-			scaleFactor = Math.max(0.95f, Math.min(scaleFactor, 1.05f));
-
 			float newScale = currentScale * scaleFactor;
 
 			// Check scale limits.
@@ -673,8 +675,7 @@ public class TiImageView extends ViewGroup
 		@Override
 		public void onScaleEnd(ScaleGestureDetector detector)
 		{
-			// Set flag to prevent scroll/drag immediately after pinch ends
-			justEndedPinch = true;
+			// Nothing to do. A finger that stays down pans the image from its own position.
 		}
 
 		public Pair<Float, Float> getValidTouchPoint(ImageView imageView, float touchX, float touchY)
@@ -764,13 +765,13 @@ public class TiImageView extends ViewGroup
 
 				// Update the current scale
 				currentScale = scale;
-				tiImageView.requestLayout();
+				tiImageView.updateImageMatrix();
 				return true;
 			} else {
 				// Update the matrix if there's actual movement
 				if (newTransX != currentTransX || newTransY != currentTransY) {
 					matrix.postTranslate(newTransX - currentTransX, newTransY - currentTransY);
-					tiImageView.requestLayout();
+					tiImageView.updateImageMatrix();
 					return true;
 				}
 			}
