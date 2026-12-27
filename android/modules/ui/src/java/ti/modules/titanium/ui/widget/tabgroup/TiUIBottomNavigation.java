@@ -84,10 +84,9 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 	private TiViewProxy rightView;
 	private FrameLayout leftFrame;
 	private FrameLayout rightFrame;
-	private int leftWidth;
-	private int rightWidth;
 	private ActionBarDrawerToggle drawerToggle;
 	private Toolbar drawerToolbar;
+	private boolean wasHomeAsUpEnabled;
 	private static int id_drawer_open_string = 0;
 	private static int id_drawer_close_string = 0;
 	private DrawerLayout.DrawerListener drawerEventListener;
@@ -730,8 +729,8 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 		}
 		leftFrame = new FrameLayout(proxy.getActivity());
 
-		DrawerLayout.LayoutParams frameLayout = new DrawerLayout.LayoutParams(DrawerLayout.LayoutParams.WRAP_CONTENT,
-			DrawerLayout.LayoutParams.MATCH_PARENT);
+		DrawerLayout.LayoutParams frameLayout = new DrawerLayout.LayoutParams(
+			getDrawerWidth(proxy.getProperty(TiC.PROPERTY_LEFT_WIDTH)), DrawerLayout.LayoutParams.MATCH_PARENT);
 		frameLayout.gravity = GravityCompat.START;
 		leftFrame.setLayoutParams(frameLayout);
 
@@ -757,14 +756,57 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 		}
 		rightFrame = new FrameLayout(proxy.getActivity());
 
-		DrawerLayout.LayoutParams frameLayout = new DrawerLayout.LayoutParams(DrawerLayout.LayoutParams.WRAP_CONTENT,
-			DrawerLayout.LayoutParams.MATCH_PARENT);
+		DrawerLayout.LayoutParams frameLayout = new DrawerLayout.LayoutParams(
+			getDrawerWidth(proxy.getProperty(TiC.PROPERTY_RIGHT_WIDTH)), DrawerLayout.LayoutParams.MATCH_PARENT);
 		frameLayout.gravity = GravityCompat.END;
 		rightFrame.setLayoutParams(frameLayout);
 
 		layout.addView(rightFrame);
 		initDrawerEventListener();
 		return true;
+	}
+
+	/**
+	 * Removes the left drawer and the hamburger that belongs to it.
+	 */
+	private void removeLeft()
+	{
+		if (leftFrame != null && layout != null) {
+			// Close before removing, so that the close event still fires for an open drawer.
+			layout.closeDrawer(leftFrame, false);
+			layout.removeView(leftFrame);
+			leftFrame.removeAllViews();
+		}
+		leftFrame = null;
+		leftView = null;
+
+		if (drawerToggle != null) {
+			// Restore the "up" state first, since changing it also replaces the navigation icon.
+			if (proxy.getActivity() instanceof AppCompatActivity activity) {
+				ActionBar actionBar = activity.getSupportActionBar();
+				if (actionBar != null) {
+					actionBar.setDisplayHomeAsUpEnabled(wasHomeAsUpEnabled);
+				}
+			}
+			// Puts back the navigation icon that was set before the toggle was created.
+			drawerToggle.setDrawerIndicatorEnabled(false);
+		}
+		releaseDrawerToggle();
+	}
+
+	/**
+	 * Removes the right drawer.
+	 */
+	private void removeRight()
+	{
+		if (rightFrame != null && layout != null) {
+			// Close before removing, so that the close event still fires for an open drawer.
+			layout.closeDrawer(rightFrame, false);
+			layout.removeView(rightFrame);
+			rightFrame.removeAllViews();
+		}
+		rightFrame = null;
+		rightView = null;
 	}
 
 	/**
@@ -899,6 +941,7 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 
 		ActionBar actionBar = activity.getSupportActionBar();
 		if (actionBar != null) {
+			wasHomeAsUpEnabled = (actionBar.getDisplayOptions() & ActionBar.DISPLAY_HOME_AS_UP) != 0;
 			actionBar.setDisplayHomeAsUpEnabled(true);
 			actionBar.setHomeButtonEnabled(true);
 		}
@@ -927,7 +970,7 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 	public void processProperties(KrollDict d)
 	{
 		super.processProperties(d);
-		if (d.containsKey(TiC.PROPERTY_LEFT_VIEW)) {
+		if (d.containsKeyAndNotNull(TiC.PROPERTY_LEFT_VIEW)) {
 			Object leftView = d.get(TiC.PROPERTY_LEFT_VIEW);
 			if (leftView instanceof TiViewProxy) {
 				if (leftView instanceof WindowProxy) {
@@ -941,7 +984,7 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 				Log.e(TAG, "invalid type for leftView");
 			}
 		}
-		if (d.containsKey(TiC.PROPERTY_RIGHT_VIEW)) {
+		if (d.containsKeyAndNotNull(TiC.PROPERTY_RIGHT_VIEW)) {
 			Object rightView = d.get(TiC.PROPERTY_RIGHT_VIEW);
 			if (rightView instanceof TiViewProxy) {
 				if (rightView instanceof WindowProxy) {
@@ -953,38 +996,6 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 				}
 			} else {
 				Log.e(TAG, "invalid type for rightView");
-			}
-		}
-		if (d.containsKeyAndNotNull(TiC.PROPERTY_LEFT_WIDTH)) {
-			if (leftFrame != null) {
-				if (d.get(TiC.PROPERTY_LEFT_WIDTH).equals(TiC.LAYOUT_SIZE)) {
-					leftFrame.getLayoutParams().width = DrawerLayout.LayoutParams.WRAP_CONTENT;
-				} else if (d.get(TiC.PROPERTY_LEFT_WIDTH).equals(TiC.LAYOUT_FILL)) {
-					leftFrame.getLayoutParams().width = DrawerLayout.LayoutParams.MATCH_PARENT;
-				} else if (!d.get(TiC.PROPERTY_LEFT_WIDTH).equals(TiC.SIZE_AUTO)) {
-					leftWidth = getDevicePixels(d.get(TiC.PROPERTY_LEFT_WIDTH));
-					leftFrame.getLayoutParams().width = leftWidth;
-				}
-			}
-		} else {
-			if (leftFrame != null) {
-				leftFrame.getLayoutParams().width = DrawerLayout.LayoutParams.MATCH_PARENT;
-			}
-		}
-		if (d.containsKeyAndNotNull(TiC.PROPERTY_RIGHT_WIDTH)) {
-			if (rightFrame != null) {
-				if (d.get(TiC.PROPERTY_RIGHT_WIDTH).equals(TiC.LAYOUT_SIZE)) {
-					rightFrame.getLayoutParams().width = DrawerLayout.LayoutParams.WRAP_CONTENT;
-				} else if (d.get(TiC.PROPERTY_RIGHT_WIDTH).equals(TiC.LAYOUT_FILL)) {
-					rightFrame.getLayoutParams().width = DrawerLayout.LayoutParams.MATCH_PARENT;
-				} else if (!d.get(TiC.PROPERTY_RIGHT_WIDTH).equals(TiC.SIZE_AUTO)) {
-					rightWidth = getDevicePixels(d.get(TiC.PROPERTY_RIGHT_WIDTH));
-					rightFrame.getLayoutParams().width = rightWidth;
-				}
-			}
-		} else {
-			if (rightFrame != null) {
-				rightFrame.getLayoutParams().width = DrawerLayout.LayoutParams.MATCH_PARENT;
 			}
 		}
 		if (layout != null) {
@@ -1007,105 +1018,57 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 	{
 		super.propertyChanged(key, oldValue, newValue, proxy);
 		if (key.equals(TiC.PROPERTY_LEFT_VIEW)) {
-			if (newValue == null || newValue == this.leftView) {
+			if (newValue == null) {
+				removeLeft();
 				return;
 			}
-			TiViewProxy newProxy = null;
-			int index = 0;
-			boolean isFirst = false;
-			if (this.leftView != null) {
-				index = this.leftFrame.indexOfChild(this.leftView.getOrCreateView().getOuterView());
-			} else {
-				// first left view
-				isFirst = true;
+			if (newValue == this.leftView) {
+				return;
 			}
-			if (newValue instanceof TiViewProxy) {
-				if (newValue instanceof WindowProxy) {
-					throw new IllegalStateException("cannot add window as a child view of other window");
-				}
-				newProxy = (TiViewProxy) newValue;
-				if (!initLeft()) {
-					return;
-				}
-				this.leftFrame.addView(getNativeView(newProxy), index);
-			} else {
+			if (newValue instanceof WindowProxy) {
+				throw new IllegalStateException("cannot add window as a child view of other window");
+			}
+			if (!(newValue instanceof TiViewProxy)) {
 				Log.e(TAG, "invalid type for leftView");
+				return;
 			}
-			if (this.leftView != null) {
-				this.leftFrame.removeView(this.leftView.getOrCreateView().getOuterView());
+			if (!initLeft()) {
+				return;
 			}
-			this.leftView = newProxy;
-			if (isFirst && leftFrame != null) {
-				// set initial width
-				leftFrame.getLayoutParams().width = DrawerLayout.LayoutParams.MATCH_PARENT;
-			}
+			this.leftView = (TiViewProxy) newValue;
+			this.leftFrame.removeAllViews();
+			this.leftFrame.addView(getNativeView(this.leftView));
 		} else if (key.equals(TiC.PROPERTY_RIGHT_VIEW)) {
-			if (newValue == null || newValue == this.rightView) {
+			if (newValue == null) {
+				removeRight();
 				return;
 			}
-			TiViewProxy newProxy = null;
-			int index = 0;
-			boolean isFirst = false;
-			if (this.rightView != null) {
-				index = this.rightFrame.indexOfChild(this.rightView.getOrCreateView().getOuterView());
-			} else {
-				// first right view
-				isFirst = true;
+			if (newValue == this.rightView) {
+				return;
 			}
-			if (newValue instanceof TiViewProxy) {
-				if (newValue instanceof WindowProxy) {
-					throw new IllegalStateException("cannot add window as a child view of other window");
-				}
-				newProxy = (TiViewProxy) newValue;
-				if (!initRight()) {
-					return;
-				}
-				this.rightFrame.addView(getNativeView(newProxy), index);
-			} else {
+			if (newValue instanceof WindowProxy) {
+				throw new IllegalStateException("cannot add window as a child view of other window");
+			}
+			if (!(newValue instanceof TiViewProxy)) {
 				Log.e(TAG, "invalid type for rightView");
+				return;
 			}
-			if (this.rightView != null) {
-				this.rightFrame.removeView(this.rightView.getOrCreateView().getOuterView());
+			if (!initRight()) {
+				return;
 			}
-			this.rightView = newProxy;
-			if (isFirst && rightFrame != null) {
-				// set initial width
-				rightFrame.getLayoutParams().width = DrawerLayout.LayoutParams.MATCH_PARENT;
-			}
+			this.rightView = (TiViewProxy) newValue;
+			this.rightFrame.removeAllViews();
+			this.rightFrame.addView(getNativeView(this.rightView));
 		} else if (key.equals(TiC.PROPERTY_LEFT_WIDTH)) {
-			if (leftFrame == null) {
-				return;
+			if (leftFrame != null) {
+				leftFrame.getLayoutParams().width = getDrawerWidth(newValue);
+				leftFrame.requestLayout();
 			}
-			if (newValue == null || newValue.equals(TiC.LAYOUT_FILL)) {
-				leftWidth = DrawerLayout.LayoutParams.MATCH_PARENT;
-			} else if (newValue.equals(TiC.LAYOUT_SIZE)) {
-				leftWidth = DrawerLayout.LayoutParams.WRAP_CONTENT;
-			} else if (!newValue.equals(TiC.SIZE_AUTO)) {
-				leftWidth = getDevicePixels(newValue);
-			}
-
-			DrawerLayout.LayoutParams leftFrameLayout =
-				new DrawerLayout.LayoutParams(leftWidth, DrawerLayout.LayoutParams.MATCH_PARENT);
-			leftFrameLayout.gravity = GravityCompat.START;
-			this.leftFrame.setLayoutParams(leftFrameLayout);
-
 		} else if (key.equals(TiC.PROPERTY_RIGHT_WIDTH)) {
-			if (rightFrame == null) {
-				return;
+			if (rightFrame != null) {
+				rightFrame.getLayoutParams().width = getDrawerWidth(newValue);
+				rightFrame.requestLayout();
 			}
-			if (newValue == null || newValue.equals(TiC.LAYOUT_FILL)) {
-				rightWidth = DrawerLayout.LayoutParams.MATCH_PARENT;
-			} else if (newValue.equals(TiC.LAYOUT_SIZE)) {
-				rightWidth = DrawerLayout.LayoutParams.WRAP_CONTENT;
-			} else if (!newValue.equals(TiC.SIZE_AUTO)) {
-				rightWidth = getDevicePixels(newValue);
-			}
-
-			DrawerLayout.LayoutParams rightFrameLayout =
-				new DrawerLayout.LayoutParams(rightWidth, DrawerLayout.LayoutParams.MATCH_PARENT);
-			rightFrameLayout.gravity = GravityCompat.END;
-			this.rightFrame.setLayoutParams(rightFrameLayout);
-
 		} else if (key.equals(TiC.PROPERTY_DRAWER_LOCK_MODE)) {
 			if (layout != null) {
 				layout.setDrawerLockMode(TiConvert.toInt(newValue));
@@ -1119,6 +1082,20 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 				layout.setDrawerLockMode(TiConvert.toInt(newValue), GravityCompat.END);
 			}
 		}
+	}
+
+	/**
+	 * Converts a "leftWidth" or "rightWidth" value to a layout width. Fills the parent if not set or "auto".
+	 */
+	private int getDrawerWidth(Object value)
+	{
+		if (value == null || value.equals(TiC.LAYOUT_FILL) || value.equals(TiC.SIZE_AUTO)) {
+			return DrawerLayout.LayoutParams.MATCH_PARENT;
+		}
+		if (value.equals(TiC.LAYOUT_SIZE)) {
+			return DrawerLayout.LayoutParams.WRAP_CONTENT;
+		}
+		return getDevicePixels(value);
 	}
 
 	private int getDevicePixels(Object value)
@@ -1181,7 +1158,7 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 
 	public void openLeft()
 	{
-		if (layout == null) {
+		if (layout == null || leftFrame == null) {
 			return;
 		}
 		// DrawerLayout only auto-closes the opposite drawer for edge drags, not for programmatic opens.
@@ -1193,7 +1170,7 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 
 	public void closeLeft()
 	{
-		if (layout == null) {
+		if (layout == null || leftFrame == null) {
 			return;
 		}
 		layout.closeDrawer(GravityCompat.START);
@@ -1213,7 +1190,7 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 
 	public void openRight()
 	{
-		if (layout == null) {
+		if (layout == null || rightFrame == null) {
 			return;
 		}
 		// DrawerLayout only auto-closes the opposite drawer for edge drags, not for programmatic opens.
@@ -1225,7 +1202,7 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 
 	public void closeRight()
 	{
-		if (layout == null) {
+		if (layout == null || rightFrame == null) {
 			return;
 		}
 		layout.closeDrawer(GravityCompat.END);
@@ -1312,11 +1289,7 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 		return options;
 	}
 
-	/**
-	 * Detaches the drawer from the activity and frees the drawer views. Safe to call more than once,
-	 * since this runs both on activity destroy and on proxy release.
-	 */
-	private void releaseDrawer()
+	private void releaseDrawerToggle()
 	{
 		if (drawerToggle != null) {
 			if (layout != null) {
@@ -1330,6 +1303,15 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 			drawerToolbar.setNavigationOnClickListener(null);
 			drawerToolbar = null;
 		}
+	}
+
+	/**
+	 * Detaches the drawer from the activity and frees the drawer views. Safe to call more than once,
+	 * since this runs both on activity destroy and on proxy release.
+	 */
+	private void releaseDrawer()
+	{
+		releaseDrawerToggle();
 		if (leftFrame != null) {
 			leftFrame.removeAllViews();
 			leftFrame = null;

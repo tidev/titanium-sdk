@@ -845,6 +845,7 @@ properties:
     description: |
         Displays the given view in a [DrawerLayout](Titanium.UI.Android.DrawerLayout) style
         navigation drawer that can be pulled out from the left edge of the tab group.
+        Set to `null` to remove the drawer.
 
         If the activity provides an ActionBar (either through the theme or via
         [Toolbar](Titanium.UI.Toolbar) set as the window's support toolbar), a hamburger icon is shown
@@ -862,6 +863,7 @@ properties:
     description: |
         Displays the given view in a [DrawerLayout](Titanium.UI.Android.DrawerLayout) style
         navigation drawer that can be pulled out from the right edge of the tab group.
+        Set to `null` to remove the drawer.
 
         This property is only supported by tab groups using
         [TABS_STYLE_BOTTOM_NAVIGATION](Titanium.UI.Android.TABS_STYLE_BOTTOM_NAVIGATION)
