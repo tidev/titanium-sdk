@@ -58,6 +58,9 @@ properties:
           * If the requested family name does not match an existing font, the default font family is used.
           * On Android, the generic names "sans-serif," "serif," and "monospace" (or "monospaced")
             are mapped to system fonts. On iOS, only "monospace" is supported.
+          * Since SDK 14.1.0, Android also supports the system font weights "sans-serif-thin",
+            "sans-serif-light", "sans-serif-medium", "sans-serif-semibold", "sans-serif-bold" and
+            "sans-serif-black". A custom font file with the same name takes precedence.
 
     type: String
     default: Uses the default system font.

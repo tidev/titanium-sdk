@@ -410,6 +410,49 @@ describe('Titanium.UI.Label', function () {
 		});
 	});
 
+	it.android('system font weights via fontFamily', function (finish) {
+		this.slow(1000);
+		this.timeout(5000);
+
+		win = Ti.UI.createWindow({ layout: 'vertical' });
+		const widthOf = {};
+		const labels = [
+			{ name: 'regular', font: { fontFamily: 'sans-serif' } },
+			{ name: 'light', font: { fontFamily: 'sans-serif-light' } },
+			{ name: 'medium', font: { fontFamily: 'sans-serif-medium' } },
+			{ name: 'bold', font: { fontFamily: 'sans-serif-bold' } },
+			{ name: 'fontWeightBold', font: { fontFamily: 'sans-serif', fontWeight: 'bold' } },
+			{ name: 'unknown', font: { fontFamily: 'sans-serif-unknown' } },
+		].map(({ name, font }) => {
+			const label = Ti.UI.createLabel({
+				text: 'illi illi illi illi', // narrow letters get clearly wider with the weight
+				font: { ...font, fontSize: '100px' },
+				width: Ti.UI.SIZE,
+				maxLines: 1,
+			});
+			win.add(label);
+			return { name, label };
+		});
+		win.addEventListener('postlayout', function listener() {
+			win.removeEventListener('postlayout', listener);
+
+			try {
+				labels.forEach(({ name, label }) => {
+					widthOf[name] = label.size.width;
+				});
+				should(widthOf.light).be.below(widthOf.regular);
+				should(widthOf.medium).be.above(widthOf.regular);
+				should(widthOf.bold).be.above(widthOf.medium);
+				should(widthOf.bold).eql(widthOf.fontWeightBold);
+				should(widthOf.unknown).eql(widthOf.regular);
+			} catch (err) {
+				return finish(err);
+			}
+			finish();
+		});
+		win.open();
+	});
+
 	it('animate font color', function (finish) {
 		this.slow(2000);
 		this.timeout(5000);
