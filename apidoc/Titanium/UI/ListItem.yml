@@ -726,13 +726,26 @@ properties:
     optional: true
 
   - name: image
-    type: String
+    type: [String, Titanium.Blob]
     summary: The image/icon of the row action.
     description: |
         You can combine this property with the `color` property to apply an icon + background color in combination.
         Note: When using this property, the `title` property is ignored.
+
+        Since Titanium SDK 14.1.0 this can also be a blob, such as a system symbol from
+        <Titanium.UI.iOS.systemImage>. An action without a title should then set `accessibilityLabel`.
     optional: true
     since: 12.1.0
+    platforms: [iphone, ipad, macos]
+
+  - name: accessibilityLabel
+    type: String
+    summary: The text VoiceOver reads for the row action.
+    description: |
+        Use it for an action that shows only an `image`. Without it, VoiceOver reads the name of a
+        system symbol (such as "trash"), or nothing for another image.
+    optional: true
+    since: 14.1.0
     platforms: [iphone, ipad, macos]
 
   - name: state

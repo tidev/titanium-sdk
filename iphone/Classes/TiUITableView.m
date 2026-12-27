@@ -11,6 +11,7 @@
 #import "TiUITableViewProxy.h"
 #import <TitaniumKit/ImageLoader.h>
 #import <TitaniumKit/TiApp.h>
+#import <TitaniumKit/TiBlob.h>
 #import <TitaniumKit/TiLayoutQueue.h>
 #import <TitaniumKit/TiProxy.h>
 #import <TitaniumKit/TiUtils.h>
@@ -2456,9 +2457,16 @@
       action.backgroundColor = color.color;
     }
 
-    if (image != nil) {
+    if ([image isKindOfClass:[TiBlob class]]) {
+      action.image = [(TiBlob *)image image];
+    } else if (image != nil) {
       NSURL *url = [TiUtils toURL:image proxy:(TiProxy *)self.proxy];
       action.image = [[ImageLoader sharedLoader] loadImmediateImage:url];
+    }
+
+    NSString *accessibilityLabel = [TiUtils stringValue:@"accessibilityLabel" properties:prop];
+    if (accessibilityLabel != nil) {
+      action.accessibilityLabel = accessibilityLabel;
     }
 
     [nativeEditActions addObject:action];
