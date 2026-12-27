@@ -2862,6 +2862,7 @@
       size += viewLayout->height.value;
       break;
     case TiDimensionTypeAuto:
+    case TiDimensionTypeAutoSize:
       size += [viewProxy autoHeightForSize:[self sectionViewSize]];
       break;
     default:
@@ -2910,6 +2911,7 @@
       size += viewLayout->height.value;
       break;
     case TiDimensionTypeAuto:
+    case TiDimensionTypeAutoSize:
       size += [viewProxy autoHeightForSize:[self sectionViewSize]];
       break;
     default:
