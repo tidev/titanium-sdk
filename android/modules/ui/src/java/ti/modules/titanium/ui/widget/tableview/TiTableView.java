@@ -17,6 +17,7 @@ import org.appcelerator.titanium.TiDimension;
 import org.appcelerator.titanium.util.TiUIHelper;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ShapeDrawable;
@@ -782,6 +783,24 @@ public class TiTableView extends TiSwipeRefreshLayout implements OnSearchChangeL
 						if (delta <= PRELOAD_INTERVAL
 							&& recyclerView.getLastTouchX() == 0
 							&& recyclerView.getLastTouchY() == 0) {
+
+							// The row view needs a live activity as its context. Use the activity of this table,
+							// as TableViewHolder does when it binds the row. The row can still hold an activity
+							// that was destroyed, such as after a dark/light theme change. It then looks for the
+							// root or current activity, and the app crashes if there is none.
+							// Skip the pre-load if the activity of this table is gone. It is only an optimization.
+							final Context context = getContext();
+							if (!(context instanceof Activity)) {
+								return;
+							}
+							final Activity activity = (Activity) context;
+							if (activity.isFinishing() || activity.isDestroyed()) {
+								return;
+							}
+							if (row.getActivity() != activity) {
+								row.releaseViews();
+								row.setActivity(activity);
+							}
 
 							// While there is no user interaction;
 							// pre-load views for smooth initial scroll.
