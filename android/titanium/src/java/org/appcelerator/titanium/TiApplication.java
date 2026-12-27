@@ -199,6 +199,24 @@ public abstract class TiApplication extends Application implements KrollApplicat
 		}
 	}
 
+	// Adds a recreated activity below the activity that is on screen, because Android can recreate
+	// an activity in the background after the activity in front of it.
+	public static void addRecreatedToActivityStack(Activity activity)
+	{
+		if (activity == null) {
+			return;
+		}
+		for (int index = activityStack.size() - 1; index >= 0; index--) {
+			Activity next = activityStack.get(index).get();
+			if ((next instanceof TiBaseActivity) && (next != activity) && !next.isFinishing()
+				&& !next.isDestroyed() && ((TiBaseActivity) next).isTopResumedActivity()) {
+				activityStack.add(index, new WeakReference<>(activity));
+				return;
+			}
+		}
+		addToActivityStack(activity);
+	}
+
 	public static void removeFromActivityStack(Activity activity)
 	{
 		if (activity != null) {

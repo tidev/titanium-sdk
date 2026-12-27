@@ -388,7 +388,14 @@ const win = Ti.UI.createWindow({
 	backgroundColor: 'yellow',
 	keepScreenOn: true
 });
+let mochaStarted = false;
 win.addEventListener('open', function () {
+	// A light/dark change recreates the activity of this window, which fires "open" again.
+	// Run the tests only once.
+	if (mochaStarted) {
+		return;
+	}
+	mochaStarted = true;
 	setTimeout(function () {
 		const Mocha = require('mocha');
 		const mocha = new Mocha({

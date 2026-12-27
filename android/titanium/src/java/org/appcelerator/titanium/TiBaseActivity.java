@@ -108,6 +108,7 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 	private boolean isFinishRequested = false; // Set true once this activity started to finish and its window was removed.
 	private int originalOrientationMode = -1;
 	private boolean inForeground = false; // Indicates whether this activity is in foreground or not.
+	private boolean isTopResumedActivity = false; // Set by onTopResumedActivityChanged() on Android 10 and higher.
 	private final TiWeakList<OnLifecycleEvent> lifecycleListeners = new TiWeakList<>();
 	private final TiWeakList<OnWindowFocusChangedEvent> windowFocusChangedListeners = new TiWeakList<>();
 	private final TiWeakList<interceptOnBackPressedEvent> interceptOnBackPressedListeners = new TiWeakList<>();
@@ -738,7 +739,12 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		this.launchIntent = getIntent();
 
 		TiApplication tiApp = getTiApp();
-		TiApplication.addToActivityStack(this);
+		if (savedInstanceState != null) {
+			// A recreated activity, such as after a night mode change, can be behind the activity on screen.
+			TiApplication.addRecreatedToActivityStack(this);
+		} else {
+			TiApplication.addToActivityStack(this);
+		}
 
 		if (Build.VERSION.SDK_INT >= 34) {
 			screenCaptureCallback = new Activity.ScreenCaptureCallback()
@@ -1417,11 +1423,13 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 
 	private void updateActivity()
 	{
-		/**
-		 * Set root activity to null to avoid duplication which causes the window
-		 * to lose all it's content when the activity is recreated.
-		 */
-		getTiApp().setRootActivity(null);
+		// If this is the root activity, then clear the global reference so that the recreated root activity
+		// is not seen as a duplicate instance, which makes the window lose its content.
+		// Note: The OS can recreate a window activity without its root activity, such as after a light/dark switch.
+		//       The reference must stay set in that case, because only the root activity's onCreate() sets it.
+		if (getTiApp().getRootActivity() == this) {
+			getTiApp().setRootActivity(null);
+		}
 		// Clearing image cache for night mode change
 		TiImageCache.clear();
 		this.recreate();
@@ -1656,6 +1664,24 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 	}
 
 	@Override
+	public void onTopResumedActivityChanged(boolean isTopResumedActivity)
+	{
+		super.onTopResumedActivityChanged(isTopResumedActivity);
+		this.isTopResumedActivity = isTopResumedActivity;
+		if (isTopResumedActivity && !isFinishing()) {
+			TiApplication.moveToTopOfActivityStack(this);
+		}
+	}
+
+	/**
+	 * @return true if this is the activity that the user interacts with (Android 10 and higher only).
+	 */
+	public boolean isTopResumedActivity()
+	{
+		return this.isTopResumedActivity;
+	}
+
+	@Override
 	/**
 	 * When the activity resumes, this method updates the current activity to this and fires a JavaScript
 	 * 'resume' event.
@@ -1681,7 +1707,11 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 
 		// Activities are added to the stack in onCreate() order. After a recreation, such as a
 		// night mode change, that order no longer matches what is on screen.
-		TiApplication.moveToTopOfActivityStack(this);
+		// Note: On Android 10 and higher, onTopResumedActivityChanged() does this instead. A recreated activity
+		//       behind the top one also passes through onResume(), and must not move to the top.
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+			TiApplication.moveToTopOfActivityStack(this);
+		}
 
 		synchronized (lifecycleListeners.synchronizedList())
 		{
