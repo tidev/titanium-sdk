@@ -26,6 +26,7 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.view.menu.ActionMenuItem;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.GravityCompat;
@@ -791,7 +792,26 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 			// Puts back the navigation icon that was set before the toggle was created.
 			drawerToggle.setDrawerIndicatorEnabled(false);
 		}
+		Toolbar toolbar = drawerToolbar;
 		releaseDrawerToggle();
+		restoreHomeClickListener(toolbar);
+	}
+
+	/**
+	 * Sends taps on the toolbar's navigation icon to the activity's home handling again.
+	 * <p>
+	 * AppCompat's own listener did this until the drawer toggle replaced it, and a Toolbar offers no way to
+	 * read and keep the old listener. This does not depend on "wasHomeAsUpEnabled", since ActionBarProxy sets
+	 * the navigation icon directly on the toolbar without changing the ActionBar's display options.
+	 */
+	@SuppressLint("RestrictedApi")
+	private void restoreHomeClickListener(Toolbar toolbar)
+	{
+		if (toolbar == null || !(proxy.getActivity() instanceof AppCompatActivity activity)) {
+			return;
+		}
+		final MenuItem homeItem = new ActionMenuItem(activity, 0, android.R.id.home, 0, 0, toolbar.getTitle());
+		toolbar.setNavigationOnClickListener(v -> activity.onOptionsItemSelected(homeItem));
 	}
 
 	/**
