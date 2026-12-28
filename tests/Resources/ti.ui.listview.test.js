@@ -1578,4 +1578,77 @@ describe('Titanium.UI.ListView', function () {
 			maxPixelMismatch: 18380
 		});
 	});
+
+	it.ios('ListSection headerView/footerView fits its content in style INSET_GROUPED', function (finish) {
+		this.timeout(10000);
+		win = Ti.UI.createWindow();
+
+		function createSectionView(wordCount, width) {
+			const view = Ti.UI.createView({ width, height: Ti.UI.SIZE, top: 0 });
+			view.add(Ti.UI.createLabel({
+				text: 'word '.repeat(wordCount),
+				top: 0,
+				width: Ti.UI.FILL,
+				height: Ti.UI.SIZE,
+				font: { fontSize: 12 }
+			}));
+			return view;
+		}
+
+		// The views are a little narrower than the table. Many lengths of text, as only some of them
+		// need one more line because of that.
+		const sections = Array.from({ length: 8 }, (_, i) => ({
+			wordCount: 40 + i * 4,
+			headerView: createSectionView(40 + i * 4, Ti.UI.FILL),
+			footerView: createSectionView(40 + i * 4, Ti.UI.FILL)
+		}));
+		const listView = Ti.UI.createListView({
+			style: Ti.UI.iOS.ListViewStyle.INSET_GROUPED,
+			sections: sections.map(({ headerView, footerView }) => Ti.UI.createListSection({
+				headerView,
+				footerView,
+				items: [ { properties: { title: 'ROW' } } ]
+			}))
+		});
+
+		function waitFor(views, callback) {
+			// Section views fire no event once they are laid out.
+			const timer = setInterval(() => {
+				if (views.every(view => view.size.height)) {
+					clearInterval(timer);
+					callback();
+				}
+			}, 50);
+		}
+
+		win.addEventListener('open', () => {
+			waitFor([ sections[0].headerView, sections[0].footerView ], () => {
+				// The same views outside of the table, as wide as they are in it.
+				const width = sections[0].headerView.size.width;
+				const references = sections.map(section => createSectionView(section.wordCount, width));
+				const container = Ti.UI.createView({ opacity: 0 });
+				references.forEach(reference => container.add(reference));
+				win.add(container);
+				waitFor(references, () => {
+					try {
+						should(width).be.below(listView.size.width);
+						sections.forEach(({ headerView, footerView }, i) => {
+							// Sections further down may be off screen and have no size.
+							for (const view of [ headerView, footerView ]) {
+								if (view.size.height) {
+									should(view.size.height).be.approximately(references[i].size.height, 1);
+								}
+							}
+						});
+						finish();
+					} catch (err) {
+						finish(err);
+					}
+				});
+			});
+		});
+
+		win.add(listView);
+		win.open();
+	});
 });

@@ -58,7 +58,9 @@ static dispatch_queue_t callbackQueue;
     thisObj = thisObject_;
     JSValueProtect(jsContext, function);
     JSValueProtect(jsContext, thisObj);
-    [callbacks addObject:self];
+    dispatch_sync(callbackQueue, ^{
+      [callbacks addObject:self];
+    });
   }
   return self;
 }
@@ -66,7 +68,9 @@ static dispatch_queue_t callbackQueue;
 - (void)dealloc
 {
   dispatch_sync(callbackQueue, ^{
-    [callbacks removeObject:self];
+    // Compare by identity: isEqual: matches every callback of the same JS function, so removeObject: would
+    // also remove the others. shutdownContext: would then miss them and leave them with a freed context.
+    [callbacks removeObjectIdenticalTo:self];
   });
 
   [type release];
