@@ -68,9 +68,7 @@ READWRITE_IMPL(NSString *, userAgent, UserAgent);
   ENSURE_INT_OR_NIL_FOR_KEY(byteOrder, arg, @"byteOrder", hasByteOrder);
 
   // Hack to get our KrollBridge
-  JSContext *objcJsContext = JSContext.currentContext;
-  JSGlobalContextRef contextRef = [objcJsContext JSGlobalContextRef];
-  KrollContext *context = GetKrollContext(contextRef);
+  KrollContext *context = GetKrollContext(JSContext.currentContext.JSGlobalContextRef);
   KrollBridge *ourBridge = (KrollBridge *)[context delegate];
   TiBuffer *buffer = [[[TiBuffer alloc] _initWithPageContext:ourBridge] autorelease];
   if (hasLength) {
@@ -92,9 +90,7 @@ READWRITE_IMPL(NSString *, userAgent, UserAgent);
       switch ([TiUtils encodeString:data toBuffer:buffer charset:charset offset:0 sourceOffset:0 length:encodeLength]) {
       case BAD_DEST_OFFSET: // Data length == 0 : return our empty buffer
       case BAD_SRC_OFFSET: { // String length == 0 : return our empty buffer (no string encoded into it)
-        KrollObject *o = [[[KrollObject alloc] initWithTarget:buffer context:context] autorelease];
-        return [JSValue valueWithJSValueRef:JSObjectMake(contextRef, KrollObjectClassRef, o) inContext:objcJsContext];
-        break;
+        return [self NativeToJSValue:buffer];
       }
       case BAD_ENCODING: {
         [self throwException:[NSString stringWithFormat:@"Invalid string encoding type '%@'", charset]
@@ -151,8 +147,7 @@ READWRITE_IMPL(NSString *, userAgent, UserAgent);
                 location:CODELOCATION];
   }
 
-  KrollObject *o = [[[KrollObject alloc] initWithTarget:buffer context:context] autorelease];
-  return [JSValue valueWithJSValueRef:[o jsobject] inContext:objcJsContext];
+  return [self NativeToJSValue:buffer];
 }
 
 @end

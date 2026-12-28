@@ -215,9 +215,11 @@ JSValueRef TiBindingTiValueFromProxy(JSContextRef jsContext, TiProxy *obj)
         DebugLog(@"[WARN] Creating %@ in a different context than the calling function.", obj);
         ourBridge = [KrollBridge krollBridgeForThreadName:[[NSThread currentThread] name]];
       }
-      return [[ourBridge registerProxy:obj] jsobject];
     }
-    KrollObject *objKrollObject = [ourBridge krollObjectForProxy:obj];
+    // Returns the existing KrollObject, or registers a proxy that was created without a page context
+    // (like the files of Ti.Filesystem.getFile) now. The registration guards the JS object against GC,
+    // which has to be removed below as well, or neither the JS object nor the proxy is ever released.
+    KrollObject *objKrollObject = [ourBridge registerProxy:obj];
     JSValueRef valueRef = [objKrollObject jsobject];
     [objKrollObject removeGarbageCollectionSafeguard];
     return valueRef;
