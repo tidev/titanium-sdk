@@ -138,9 +138,22 @@
     [scrollView setTouchHandler:self];
     [self addSubview:scrollView];
 #endif
+    [self updateScrollViewClipping];
   }
   [self adjustScrollViewInsets];
   return scrollView;
+}
+
+- (void)updateScrollViewClipping
+{
+  // Keep the native viewport clipped in default mode, even when the outer view is unclipped.
+  scrollView.clipsToBounds = [TiUtils intValue:[self.proxy valueForUndefinedKey:@"clipMode"] def:0] >= 0;
+}
+
+- (void)updateClipping
+{
+  [super updateClipping];
+  [self updateScrollViewClipping];
 }
 
 - (void)adjustScrollViewInsets
