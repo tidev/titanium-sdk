@@ -218,6 +218,10 @@ public abstract class TiApplication extends Application implements KrollApplicat
 	// application (typically when the root activity is destroyed)
 	public static void terminateActivityStack()
 	{
+		// Close the windows whose activity the OS destroyed, such as with "Don't keep activities".
+		// These activities are not on the stack and get no onDestroy() call that fires "close".
+		TiActivityWindows.closeWindowsWithDiscardedActivity();
+
 		// Do not continue if there are no activities on the stack.
 		if ((activityStack == null) || (activityStack.size() <= 0)) {
 			return;

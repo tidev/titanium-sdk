@@ -7,7 +7,9 @@
 package org.appcelerator.titanium;
 
 import android.os.Bundle;
+import java.util.ArrayList;
 import java.util.HashMap;
+import org.appcelerator.titanium.proxy.TiWindowProxy;
 
 /**
  * A registry for TiBaseActivity<->Window creation logic.
@@ -90,6 +92,21 @@ public final class TiActivityWindows
 	public static int getWindowCount()
 	{
 		return windowMap.size();
+	}
+
+	/**
+	 * Closes all windows whose activity the Android OS destroyed and did not create again.
+	 * To be called when all activities are finished. The OS then discards the destroyed activities
+	 * without a 2nd onDestroy() call, so these windows would never fire a "close" event.
+	 */
+	public static void closeWindowsWithDiscardedActivity()
+	{
+		// Note: Iterate over a copy, because closing a window removes it from the collection.
+		for (TiActivityWindow window : new ArrayList<>(windowMap.values())) {
+			if (window instanceof TiWindowProxy windowProxy) {
+				windowProxy.closeIfActivityDiscarded();
+			}
+		}
 	}
 
 	public static void dispose()

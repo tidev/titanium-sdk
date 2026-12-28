@@ -72,6 +72,12 @@ public abstract class TiWindowProxy extends TiViewProxy
 	private final TiWeakList<KrollProxy> proxiesWaitingForActivity = new TiWeakList<>();
 
 	protected boolean opened, opening;
+
+	/**
+	 * Set true while the Android OS re-creates this window's activity, such as after a light/dark
+	 * theme switch. The window stays open for JavaScript, so no "close" or "open" event is fired.
+	 */
+	private boolean isActivityRecreating;
 	protected boolean isFocused;
 	protected int[] orientationModes = null;
 	protected TiViewProxy tabGroup;
@@ -120,6 +126,9 @@ public abstract class TiWindowProxy extends TiViewProxy
 			});
 		}
 		opening = true;
+		// An open from JavaScript is never a re-creation by the OS. Clear the state, in case the OS
+		// discarded the destroyed activity without creating it again, so that "open" is fired.
+		isActivityRecreating = false;
 		waitingForOpen = new WeakReference<>(this);
 
 		openPromise = KrollPromise.create((promise) -> {
@@ -179,6 +188,16 @@ public abstract class TiWindowProxy extends TiViewProxy
 	@Kroll.method
 	public KrollPromise<Void> close(@Kroll.argument(optional = true) Object arg)
 	{
+		// The OS destroyed the activity and did not create it again yet. The window is still open
+		// for JavaScript, but there is no activity to finish that would fire the "close" event.
+		// Close the window here. The activity finishes itself if the OS creates it again later.
+		if (isActivityRecreating && !opened && !opening) {
+			return KrollPromise.create((promise) -> {
+				closeIfActivityDiscarded();
+				promise.resolve(null);
+			});
+		}
+
 		if (!(opened || opening)) {
 			return KrollPromise.create((promise) -> {
 				promise.reject(new Throwable("Window is not open or opening, so cannot be closed."));
@@ -275,34 +294,62 @@ public abstract class TiWindowProxy extends TiViewProxy
 		return !TiConvert.toBoolean(getProperty(TiC.PROPERTY_EXIT_ON_CLOSE), true);
 	}
 
+	/**
+	 * Closes this window if the Android OS destroyed its activity and did not create it again.
+	 * Fires the "close" event that the destroyed activity can no longer fire.
+	 * Does nothing for a window that has an activity or that is not open.
+	 */
+	public void closeIfActivityDiscarded()
+	{
+		if (isActivityRecreating && !opened && !opening) {
+			handleClose(new KrollDict());
+			closeFromActivity(true);
+		}
+	}
+
 	public void closeFromActivity(boolean activityIsFinishing)
 	{
-		if (!opened) {
+		// Continue for a window that JavaScript closes while the OS re-creates its activity.
+		if (!opened && !(activityIsFinishing && isActivityRecreating)) {
 			return;
 		}
 
-		KrollDict data = null;
-		if (activityIsFinishing) {
-			releaseViews();
-		} else {
-			// If the activity is forced to destroy by Android OS due to lack of memory or
-			// enabling "Don't keep activities" (TIMOB-12939), we will not release the
-			// top-most view proxy (window and tabgroup).
+		if (!activityIsFinishing) {
+			// The Android OS destroys the activity and creates it again later. This happens after a
+			// light/dark theme switch, due to lack of memory, or with "Don't keep activities"
+			// enabled (TIMOB-12939). Do not release the top-most view proxy (window and tabgroup).
+			// The window is still open for JavaScript, so do not fire a "close" event. An app that
+			// removes its listeners in a "close" handler would lose them while the window is shown.
 			releaseViewsForActivityForcedToDestroy();
-			data = new KrollDict();
-			data.put("_closeFromActivityForcedToDestroy", true);
+			opened = false;
+			activity = null;
+			isActivityRecreating = true;
+			return;
 		}
+		releaseViews();
 		opened = false;
 		activity = null;
+		isActivityRecreating = false;
 
 		// Once the window's activity is destroyed we will fire the close event.
-		// And it will dispose the handler of the window in the JS if the activity
-		// is not forced to destroy.
-		fireSyncEvent(TiC.EVENT_CLOSE, data);
+		// And it will dispose the handler of the window in the JS.
+		fireSyncEvent(TiC.EVENT_CLOSE, null);
 		if (closePromise != null) {
 			closePromise.resolve(null);
 			closePromise = null; // FIXME: call release() first?
 		}
+	}
+
+	/**
+	 * Determines if the current activity replaces one that the Android OS destroyed while this
+	 * window was open, and clears that state. To be called when the new activity is created.
+	 * @return true if the window was never closed, so that no 2nd "open" event is to be fired.
+	 */
+	protected boolean consumeActivityRecreated()
+	{
+		boolean wasRecreating = isActivityRecreating;
+		isActivityRecreating = false;
+		return wasRecreating;
 	}
 
 	public void addProxyWaitingForActivity(KrollProxy waitingProxy)
