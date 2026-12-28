@@ -9,7 +9,30 @@
 #import "TiBase.h"
 #import "TiUtils.h"
 
-@implementation WebFont
+static NSNumber *SystemFontWeightForName(NSString *name)
+{
+  static NSDictionary<NSString *, NSNumber *> *weights;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    weights = [@{
+      @"ultralight" : @(UIFontWeightUltraLight),
+      @"thin" : @(UIFontWeightThin),
+      @"light" : @(UIFontWeightLight),
+      @"normal" : @(UIFontWeightRegular),
+      @"regular" : @(UIFontWeightRegular),
+      @"medium" : @(UIFontWeightMedium),
+      @"semibold" : @(UIFontWeightSemibold),
+      @"bold" : @(UIFontWeightBold),
+      @"heavy" : @(UIFontWeightHeavy),
+      @"black" : @(UIFontWeightBlack)
+    } retain];
+  });
+  return weights[name.lowercaseString];
+}
+
+@implementation WebFont {
+  UIFontWeight _additionalSystemWeight;
+}
 
 @synthesize family, size, isBoldWeight, isNormalWeight, isThinWeight, isLightWeight, isUltraLightWeight, isItalicStyle, isNormalStyle, isSemiboldWeight, textStyle;
 
@@ -131,48 +154,28 @@
         }
       }
       if (font == nil) {
-        // NO valid family specified. Just check for characteristics. Semi bold is ignored here.
+        // Select the system weight before applying italics so UIKit preserves both traits.
+        UIFontWeight weight = _additionalSystemWeight;
         if (self.isBoldWeight) {
-          UIFont *theFont = [UIFont systemFontOfSize:self.size weight:UIFontWeightBold];
-          if (self.isItalicStyle) {
-            NSString *fontFamily = [theFont familyName];
-            NSArray *fontNames = [UIFont fontNamesForFamilyName:fontFamily];
-            NSString *foundFontName = nil;
-            for (NSString *name in fontNames) {
-              if ([name rangeOfString:@"Bold"].location != NSNotFound) {
-                if (([name rangeOfString:@"Italic"].location != NSNotFound) || ([name rangeOfString:@"Oblique"].location != NSNotFound)) {
-                  foundFontName = name;
-                } else if ([name rangeOfString:@"It" options:NSBackwardsSearch].location == ([name length] - 2)) {
-                  foundFontName = name;
-                }
-              }
-              if (foundFontName != nil) {
-                break;
-              }
-            }
-            if (foundFontName != nil) {
-              font = [[UIFont fontWithName:foundFontName size:self.size] retain];
-            } else {
-              font = [theFont retain];
-            }
-          } else {
-            font = [theFont retain];
-          }
-        } else if (self.isItalicStyle) {
-          font = [[UIFont italicSystemFontOfSize:self.size] retain];
-        } else {
-          if (self.isSemiboldWeight) {
-            font = [[UIFont systemFontOfSize:self.size weight:UIFontWeightSemibold] retain];
-          } else if (self.isThinWeight) {
-            font = [[UIFont systemFontOfSize:self.size weight:UIFontWeightThin] retain];
-          } else if (self.isLightWeight) {
-            font = [[UIFont systemFontOfSize:self.size weight:UIFontWeightLight] retain];
-          } else if (self.isUltraLightWeight) {
-            font = [[UIFont systemFontOfSize:self.size weight:UIFontWeightUltraLight] retain];
-          } else {
-            font = [[UIFont systemFontOfSize:self.size] retain];
+          weight = UIFontWeightBold;
+        } else if (self.isSemiboldWeight) {
+          weight = UIFontWeightSemibold;
+        } else if (self.isThinWeight) {
+          weight = UIFontWeightThin;
+        } else if (self.isLightWeight) {
+          weight = UIFontWeightLight;
+        } else if (self.isUltraLightWeight) {
+          weight = UIFontWeightUltraLight;
+        }
+        UIFont *systemFont = [UIFont systemFontOfSize:self.size weight:weight];
+        if (self.isItalicStyle) {
+          UIFontDescriptor *descriptor = systemFont.fontDescriptor;
+          UIFontDescriptor *italicDescriptor = [descriptor fontDescriptorWithSymbolicTraits:descriptor.symbolicTraits | UIFontDescriptorTraitItalic];
+          if (italicDescriptor != nil) {
+            systemFont = [UIFont fontWithDescriptor:italicDescriptor size:self.size];
           }
         }
+        font = [systemFont retain];
       }
     }
   }
@@ -237,57 +240,25 @@
 
   NSString *fontWeightObject = [fontDict objectForKey:@"fontWeight"];
   if ([fontWeightObject isKindOfClass:[NSString class]]) {
-    fontWeightObject = [fontWeightObject lowercaseString];
-    if ([fontWeightObject isEqualToString:@"semibold"]) {
-      didChange |= !(self.isSemiboldWeight) || (self.isBoldWeight) || (self.isNormalWeight) || (self.isThinWeight) || (self.isLightWeight) || (self.isUltraLightWeight);
-      self.isSemiboldWeight = YES;
-      self.isBoldWeight = NO;
-      self.isNormalWeight = NO;
-      self.isThinWeight = NO;
-      self.isLightWeight = NO;
-      self.isUltraLightWeight = NO;
-    } else if ([fontWeightObject isEqualToString:@"bold"]) {
-      didChange |= !(self.isBoldWeight) || (self.isSemiboldWeight) || (self.isNormalWeight) || (self.isThinWeight) || (self.isLightWeight) || (self.isUltraLightWeight);
-      self.isBoldWeight = YES;
-      self.isSemiboldWeight = NO;
-      self.isNormalWeight = NO;
-      self.isThinWeight = NO;
-      self.isLightWeight = NO;
-      self.isUltraLightWeight = NO;
-    } else if ([fontWeightObject isEqualToString:@"thin"]) {
-      didChange |= !(self.isThinWeight) || (self.isBoldWeight) || (self.isSemiboldWeight) || (self.isNormalWeight) || (self.isLightWeight) || (self.isUltraLightWeight);
-      self.isThinWeight = YES;
-      self.isBoldWeight = NO;
-      self.isSemiboldWeight = NO;
-      self.isNormalWeight = NO;
-      self.isLightWeight = NO;
-      self.isUltraLightWeight = NO;
-    } else if ([fontWeightObject isEqualToString:@"light"]) {
-      didChange |= !(self.isLightWeight) || (self.isBoldWeight) || (self.isSemiboldWeight) || (self.isNormalWeight) || (self.isThinWeight) || (self.isUltraLightWeight);
-      self.isLightWeight = YES;
-      self.isBoldWeight = NO;
-      self.isSemiboldWeight = NO;
-      self.isNormalWeight = NO;
-      self.isThinWeight = NO;
-      self.isUltraLightWeight = NO;
-    } else if ([fontWeightObject isEqualToString:@"ultralight"]) {
-      didChange |= !(self.isUltraLightWeight) || (self.isBoldWeight) || (self.isSemiboldWeight) || (self.isNormalWeight) || (self.isLightWeight) || (self.isThinWeight);
-      self.isUltraLightWeight = YES;
-      self.isBoldWeight = NO;
-      self.isSemiboldWeight = NO;
-      self.isNormalWeight = NO;
-      self.isLightWeight = NO;
-      self.isThinWeight = NO;
-    } else if ([fontWeightObject isEqualToString:@"normal"]) {
-      didChange |= (self.isBoldWeight) || (self.isSemiboldWeight) || !(self.isNormalWeight) || (self.isThinWeight) || (self.isLightWeight) || (self.isUltraLightWeight);
-      self.isBoldWeight = NO;
-      self.isSemiboldWeight = NO;
-      self.isNormalWeight = YES;
-      self.isThinWeight = NO;
-      self.isLightWeight = NO;
-      self.isUltraLightWeight = NO;
+    NSNumber *weightValue = SystemFontWeightForName(fontWeightObject);
+    if (weightValue != nil) {
+      UIFontWeight weight = weightValue.doubleValue;
+      UIFontWeight additionalSystemWeight = (weight == UIFontWeightMedium || weight == UIFontWeightHeavy || weight == UIFontWeightBlack) ? weight : UIFontWeightRegular;
+      didChange |= _additionalSystemWeight != additionalSystemWeight || self.isBoldWeight != (weight == UIFontWeightBold)
+          || self.isNormalWeight != (weight == UIFontWeightRegular) || self.isSemiboldWeight != (weight == UIFontWeightSemibold)
+          || self.isThinWeight != (weight == UIFontWeightThin) || self.isLightWeight != (weight == UIFontWeightLight)
+          || self.isUltraLightWeight != (weight == UIFontWeightUltraLight);
+      _additionalSystemWeight = additionalSystemWeight;
+      self.isBoldWeight = weight == UIFontWeightBold;
+      self.isNormalWeight = weight == UIFontWeightRegular;
+      self.isSemiboldWeight = weight == UIFontWeightSemibold;
+      self.isThinWeight = weight == UIFontWeightThin;
+      self.isLightWeight = weight == UIFontWeightLight;
+      self.isUltraLightWeight = weight == UIFontWeightUltraLight;
     }
   } else if ((inheritedFont != NULL) && (fontWeightObject == nil)) {
+    didChange |= _additionalSystemWeight != inheritedFont->_additionalSystemWeight;
+    _additionalSystemWeight = inheritedFont->_additionalSystemWeight;
     BOOL isBoldBool = inheritedFont.isBoldWeight;
     if (self.isBoldWeight != isBoldBool) {
       didChange = YES;
