@@ -15,6 +15,10 @@ description: |
     On Android, this displays a
     [toggle button group](https://material.io/components/buttons/android#toggle-button).
 
+    When the bar is given a width other than `Ti.UI.SIZE`, such as `Ti.UI.FILL`, a percentage or a
+    fixed size, every option gets an equal share of that width on both platforms. Android previously
+    kept each button at its minimum width instead, so a bar of several options could be cut off.
+
     Use the <Titanium.UI.createOptionBar> method to create a Option Bar.
 extends: Titanium.UI.View
 platforms: [iphone, ipad, android, macos]
