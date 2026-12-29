@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Checkable;
+import android.widget.LinearLayout;
 import androidx.appcompat.view.ContextThemeWrapper;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
@@ -105,6 +106,11 @@ public class TiUIOptionBar extends TiUIView
 		} else if (key.equals(TiC.PROPERTY_FONT) && newValue instanceof HashMap) {
 			fontProperties = (HashMap<String, Object>) newValue;
 			applyFontToAllButtons();
+		} else if (key.equals(TiC.PROPERTY_WIDTH)) {
+			// Let the base class resize the bar, then re-create the buttons so they size to match.
+			super.propertyChanged(key, oldValue, newValue, proxy);
+			processLabels(this.proxy.getProperty(TiC.PROPERTY_LABELS));
+			checkOption(TiConvert.toInt(this.proxy.getProperty(TiC.PROPERTY_INDEX), -1));
 		} else {
 			super.propertyChanged(key, oldValue, newValue, proxy);
 		}
@@ -279,7 +285,32 @@ public class TiUIOptionBar extends TiUIView
 			button.setInsetTop(0);
 			button.setInsetBottom(0);
 		}
-		buttonGroup.addView(button);
+
+		// If the bar is wider than its content (a fill, percentage or fixed width), give every button
+		// an equal share of it, as iOS does. The style's minimum width would otherwise make a bar of
+		// several options wider than the screen.
+		if ((buttonGroup.getOrientation() == MaterialButtonToggleGroup.HORIZONTAL) && !isSizedToContent()) {
+			button.setMinWidth(0);
+			button.setMinimumWidth(0);
+			buttonGroup.addView(
+				button, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+		} else {
+			buttonGroup.addView(button);
+		}
+	}
+
+	/**
+	 * Determines if the bar's width is set to fit its buttons, rather than to fill, a percentage or a fixed size.
+	 * @return Returns true if the width is unset, Ti.UI.SIZE or "auto".
+	 */
+	private boolean isSizedToContent()
+	{
+		Object width = (this.proxy != null) ? this.proxy.getProperty(TiC.PROPERTY_WIDTH) : null;
+		if (width == null) {
+			return true;
+		}
+		String value = TiConvert.toString(width);
+		return TiC.LAYOUT_SIZE.equals(value) || TiC.SIZE_AUTO.equals(value);
 	}
 
 	private void onButtonChecked(ViewGroup viewGroup, int viewId, boolean isChecked)

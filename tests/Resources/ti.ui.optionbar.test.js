@@ -110,6 +110,53 @@ describe.windowsMissing('Titanium.UI.OptionBar', function () {
 			});
 		});
 
+		describe('.width', () => {
+			it('fixed width narrower than the buttons\' minimum widths', finish => {
+				const container = Ti.UI.createView({
+					width: 200,
+					height: Ti.UI.SIZE
+				});
+				const optionBar = Ti.UI.createOptionBar({
+					labels: [ '½', '1', '2', '3', '5' ],
+					width: Ti.UI.FILL
+				});
+				container.add(optionBar);
+				function postlayout() {
+					optionBar.removeEventListener('postlayout', postlayout);
+					try {
+						should(optionBar.rect.width).be.eql(container.rect.width);
+					} catch (err) {
+						return finish(err);
+					}
+					finish();
+				}
+				optionBar.addEventListener('postlayout', postlayout);
+				win.add(container);
+				win.open();
+			});
+
+			it('update - from Ti.UI.SIZE to Ti.UI.FILL', finish => {
+				const optionBar = Ti.UI.createOptionBar({
+					labels: [ 'A', 'B', 'C' ],
+					index: 1,
+					width: Ti.UI.SIZE
+				});
+				function postlayout() {
+					optionBar.removeEventListener('postlayout', postlayout);
+					try {
+						optionBar.width = Ti.UI.FILL;
+						should(optionBar.index).be.eql(1);
+					} catch (err) {
+						return finish(err);
+					}
+					finish();
+				}
+				optionBar.addEventListener('postlayout', postlayout);
+				win.add(optionBar);
+				win.open();
+			});
+		});
+
 		describe('.index', () => {
 			it('direct change', finish => {
 				const optionBar = Ti.UI.createOptionBar({
