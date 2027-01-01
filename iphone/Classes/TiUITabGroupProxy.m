@@ -311,6 +311,16 @@ static NSArray *tabGroupKeySequence;
   return [super preferredStatusBarStyle];
 }
 
+- (UIRectEdge)deferredSystemGestureEdges
+{
+  UITabBarController *tabController = [(TiUITabGroup *)[self view] tabController];
+  UIViewController *selected = tabController.selectedViewController;
+  if ([selected isKindOfClass:[UINavigationController class]]) {
+    selected = [(UINavigationController *)selected topViewController];
+  }
+  return selected.preferredScreenEdgesDeferringSystemGestures;
+}
+
 - (BOOL)homeIndicatorAutoHide
 {
   UITabBarController *tabController = [(TiUITabGroup *)[self view] tabController];

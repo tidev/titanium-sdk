@@ -446,6 +446,11 @@
   [super viewDidDisappear:animated];
 }
 
+- (UIRectEdge)deferredSystemGestureEdges
+{
+  return navController.topViewController.preferredScreenEdgesDeferringSystemGestures;
+}
+
 - (BOOL)homeIndicatorAutoHide
 {
   UIViewController *topVC = [navController topViewController];

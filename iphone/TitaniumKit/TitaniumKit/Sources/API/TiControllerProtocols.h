@@ -62,6 +62,8 @@
 @property (nonatomic, readwrite, assign) BOOL isManaged;
 
 @optional
+- (UIRectEdge)deferredSystemGestureEdges;
+
 // The vertical bar behavior (UIVerticalBarBehavior) this window prefers. Only evaluated on iOS 27.1+.
 - (NSInteger)preferredVerticalBarBehavior;
 

@@ -239,6 +239,30 @@
   XCTAssertEqualObjects([proxy valueForKey:@"window"], NSNull.null);
   [proxy release];
 }
+- (void)testSystemGesturesFollowTheTopWindow {
+  RootWindowController *root =
+      [[[RootWindowController alloc] init] autorelease];
+  self.first.controller = root;
+  TiWindowProxy *game = [[[TiWindowProxy alloc] init] autorelease];
+  [root addRoot:game];
+  XCTAssertEqual(root.preferredScreenEdgesDeferringSystemGestures, UIRectEdgeNone);
+
+  [game setValue:@[ @(UIRectEdgeBottom), @(UIRectEdgeTop) ]
+          forKey:@"deferSystemGestures"];
+  XCTAssertEqual(root.preferredScreenEdgesDeferringSystemGestures,
+                 UIRectEdgeBottom | UIRectEdgeTop);
+  XCTAssertEqual([game hostingController].preferredScreenEdgesDeferringSystemGestures,
+                 UIRectEdgeBottom | UIRectEdgeTop);
+
+  TiWindowProxy *menu = [[[TiWindowProxy alloc] init] autorelease];
+  [root addRoot:menu];
+  XCTAssertEqual(root.preferredScreenEdgesDeferringSystemGestures, UIRectEdgeNone);
+  [menu setValue:@[ @(UIRectEdgeBottom) ] forKey:@"deferSystemGestures"];
+  XCTAssertEqual(root.preferredScreenEdgesDeferringSystemGestures, UIRectEdgeBottom);
+  [menu setValue:@[] forKey:@"deferSystemGestures"];
+  XCTAssertEqual(root.preferredScreenEdgesDeferringSystemGestures, UIRectEdgeNone);
+}
+
 - (void)testWindowOrientationUsesItsOwningScene {
   NSArray *orientations = @[
     @(UIInterfaceOrientationPortrait), @(UIInterfaceOrientationLandscapeLeft)

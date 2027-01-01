@@ -444,6 +444,26 @@
   return isModal;
 }
 
+- (NSArray *)deferSystemGestures
+{
+  return [self valueForUndefinedKey:@"deferSystemGestures"] ?: @[];
+}
+
+- (void)setDeferSystemGestures:(id)edges
+{
+  ENSURE_TYPE(edges, NSArray);
+  ENSURE_UI_THREAD(setDeferSystemGestures, edges);
+
+  [self replaceValue:edges forKey:@"deferSystemGestures" notification:NO];
+  [controller setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+  [[[self owningInstance] controller] setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+}
+
+- (UIRectEdge)deferredSystemGestureEdges
+{
+  return [TiUtils extendedEdgesFromProp:[self deferSystemGestures]];
+}
+
 - (NSNumber *)homeIndicatorAutoHidden
 {
   return @([self homeIndicatorAutoHide]);

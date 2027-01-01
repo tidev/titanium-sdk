@@ -1424,6 +1424,7 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
     [self updateStatusBar];
   }
 
+  [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
   if ([self respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {
     [self setNeedsUpdateOfHomeIndicatorAutoHidden];
   }
@@ -1613,6 +1614,12 @@ static UIInterfaceOrientationMask TiMaskForOrientation(UIInterfaceOrientation or
         NO);
   }
 #endif
+}
+
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures
+{
+  id<TiWindowProtocol> window = [containedWindows lastObject];
+  return [window respondsToSelector:@selector(deferredSystemGestureEdges)] ? [window deferredSystemGestureEdges] : UIRectEdgeNone;
 }
 
 #pragma mark - HomeIndicatorAutoHidden

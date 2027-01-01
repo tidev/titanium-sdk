@@ -56,6 +56,25 @@ describe('Titanium.UI.Window', function () {
 			// win.closed.should.be.false(); // no guarantees about state here since window is async opening
 		});
 
+		describe.ios('.deferSystemGestures', () => {
+			it('defaults to an empty array', () => {
+				win = Ti.UI.createWindow();
+				should(win.deferSystemGestures).eql([]);
+			});
+
+			it('can change and reset the edges while open', async () => {
+				win = Ti.UI.createWindow({ deferSystemGestures: [ Ti.UI.EXTEND_EDGE_BOTTOM ] });
+				await win.open();
+				should(win.deferSystemGestures).eql([ Ti.UI.EXTEND_EDGE_BOTTOM ]);
+				const edges = [ Ti.UI.EXTEND_EDGE_LEFT, Ti.UI.EXTEND_EDGE_RIGHT ];
+				win.deferSystemGestures = edges;
+				should(win.deferSystemGestures).eql(edges);
+				should(win.homeIndicatorAutoHidden).be.false();
+				win.deferSystemGestures = [];
+				should(win.deferSystemGestures).eql([]);
+			});
+		});
+
 		it.ios('.extendSafeArea', function (finish) {
 			this.timeout(5000);
 			// TODO: Add more unit tests related to top, bottom, left, right margins of win.safeAreaView.

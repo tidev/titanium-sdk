@@ -827,6 +827,26 @@ properties:
     permission: read-only
     since: "9.1.0"
 
+  - name: deferSystemGestures
+    summary: Screen edges where this window's gestures take priority over system gestures.
+    description: |
+        Use this property when a control near an edge conflicts with a system gesture. For example,
+        set `win.deferSystemGestures = [Ti.UI.EXTEND_EDGE_BOTTOM]` in a game that uses swipes
+        near the Home indicator. The first swipe activates the indicator and a second swipe exits
+        the game. The system still controls access to the Home Screen.
+
+        Set this property on the visible content window in a <Titanium.UI.NavigationWindow> or
+        <Titanium.UI.TabGroup>. You can change the edges while the window is open. Assign an empty
+        array to restore the default behavior. This setting is independent of the window layout
+        and <Titanium.UI.Window.homeIndicatorAutoHidden>.
+
+        See Apple's [guidance on full-screen gestures](https://developer.apple.com/design/human-interface-guidelines/going-full-screen).
+    type: Array<Number>
+    constants: Titanium.UI.EXTEND_EDGE_*
+    default: '[]'
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+
   - name: exitOnClose
     summary: |
         Boolean value indicating if the application should exit when the Android
