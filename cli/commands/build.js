@@ -62,9 +62,6 @@ export function config(logger, config, cli) {
 							abbr: 'f',
 							desc: 'force a full rebuild'
 						},
-						legacy: {
-							desc: 'build using the old Python-based builder.py; deprecated'
-						},
 						'skip-js-minify': {
 							default: false,
 							desc: `bypasses JavaScript minification; ${'simulator'.cyan} builds are never minified; only supported for ${'Android'.cyan} and ${'iOS'.cyan}`
@@ -137,8 +134,11 @@ export function config(logger, config, cli) {
 									// make sure the tiapp.xml is sane
 									ti.validateTiappXml(logger, config, tiapp);
 
-									// check that the Titanium SDK version is correct
-									if (!ti.validateCorrectSDK(logger, config, cli, 'build')) {
+									// An explicit CLI SDK selection takes precedence over the project version.
+									const sdkOverride = cli.argv.$_?.some(arg => /^(?:--sdk(?:=|$)|-s)/.test(arg));
+									if (sdkOverride) {
+										tiapp['sdk-version'] ||= cli.sdk.name;
+									} else if (!ti.validateCorrectSDK(logger, config, cli, 'build')) {
 										throw new cli.GracefulShutdown();
 									}
 
