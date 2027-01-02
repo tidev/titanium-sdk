@@ -35,7 +35,7 @@ bool KrollDeleteProperty(JSContextRef ctx, JSObjectRef object, JSStringRef prope
   id target;
   KrollContext *context;
   JSContextRef jsContext;
-  KrollBridge *bridge; // Used only in finalizing for sake of safe lookup.
+  KrollBridge *bridge; // Not retained. Used only for safe lookup, see +[KrollBridge krollBridgeExists:].
 }
 @property (nonatomic, assign) BOOL finalized;
 @property (nonatomic, readonly) KrollBridge *bridge;
