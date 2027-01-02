@@ -1019,6 +1019,12 @@ TI_INLINE JSStringRef TiStringCreateWithPointerValue(void *value)
       return;
     }
 
+    // Ti.App._restart() or a closed scene can stop and free our context while this block waits in the queue. We don't
+    // retain the context, so look it up through the bridge before touching it.
+    if (![KrollBridge krollBridgeExists:bridge] || ([bridge krollContext] != context) || ![context running]) {
+      return;
+    }
+
     if (![_thisObject isKindOfClass:[KrollObject class]]) {
       _thisObject = [(KrollBridge *)[context delegate] registerProxy:thisObject];
     }
